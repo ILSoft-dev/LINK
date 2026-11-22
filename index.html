@@ -770,6 +770,10 @@
             <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
             <div><div class="ai-name">Вопрос по содержанию</div><div class="ai-desc">Спросить о персонаже, сцене, детали</div></div>
         </button>
+        <button type="button" class="ai-item" id="assistantCharsItem">
+            <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <div><div class="ai-name">Персонажи</div><div class="ai-desc">Кто есть кто по прочитанному: роль, примечательное, связи — без спойлеров</div></div>
+        </button>
         <button type="button" class="ai-item" id="assistantKeyItem">
             <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21.5 6.5-9 9"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>
             <div><div class="ai-name">Ключ API</div><div class="ai-desc">OpenRouter (основной) или Groq (запасной)</div></div>
@@ -784,7 +788,7 @@
             <p style="font-size:.75rem;opacity:.7;margin:.3rem 0 .9rem;">Получить: <a href="https://console.groq.com" target="_blank" style="color:var(--accent);">console.groq.com</a></p>
             <button class="btn-primary" id="apiKeySaveBtn">Сохранить</button>
         </div>
-        <div class="ai-key-hint" id="assistantKeyHint" style="display:none;">Для «Ранее в книге» и вопросов нужен хотя бы один ключ — откройте пункт «Ключ API» выше.</div>
+        <div class="ai-key-hint" id="assistantKeyHint" style="display:none;">Для «Ранее в книге», «Персонажей» и вопросов нужен хотя бы один ключ — откройте пункт «Ключ API» выше.</div>
     </div>
 
     <!-- МОДАЛКА -->
@@ -800,6 +804,7 @@
         <div class="st-inner">
             <button id="selectionAskBtn">❓ Вопрос</button>
             <button id="selectionNoteBtn">📝 Заметка</button>
+            <button id="selectionTranslateBtn">🌐 Перевод</button>
             <button id="selectionOriginalBtn" style="display:none;">📄 Оригинал</button>
         </div>
     </div>
@@ -1715,7 +1720,7 @@
     // в localStorage под «bookKey:поле», так что экспорт — сериализация того,
     // что уже хранится. Импорт только добавляет: локальное не затирается.
     const LINK_EXPORT_VERSION = 1;
-    const BOOK_STATE_JSON_FIELDS = ['bookmarks', 'recap', 'materials'];
+    const BOOK_STATE_JSON_FIELDS = ['bookmarks', 'recap', 'materials', 'characters'];
     const BOOK_STATE_NUMBER_FIELDS = ['furthestParagraph', 'furthestScrollBottom', 'lastScrollTop'];
 
     function readBookState(bookKey) {
@@ -1826,7 +1831,7 @@
         }));
     }
     const MATERIALS_LIMIT = 80;
-    const MATERIAL_TEXT_FIELDS = ['note', 'comment', 'question', 'answer', 'original'];
+    const MATERIAL_TEXT_FIELDS = ['note', 'comment', 'question', 'answer', 'original', 'translation'];
     // Карточка материалов извне — тот же принцип, что и у закладок: id вида
     // p-N, только известные текстовые поля, остальное отбрасываем молча.
     function sanitizeMaterialCard(c) {
@@ -1856,6 +1861,26 @@
             chapterCovered,
             generatedAt: Number(v.generatedAt) || 0,
         };
+    }
+    // «Персонажи» (см. showCharacters): кэш на книгу. Приходит и из файла извне,
+    // поэтому поля режем по длине и отбрасываем всё неизвестное.
+    const CHARS_MAX = 40;          // персонажей на книгу
+    const CHARS_FIELD_MAX = 400;   // символов в одном поле
+    function sanitizeCharacters(v) {
+        if (!v || typeof v !== 'object' || !Array.isArray(v.list)) return null;
+        const cut = (s, n) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+        const list = v.list
+            .map(c => (c && typeof c === 'object') ? {
+                name: cut(c.name, 100),
+                who: cut(c.who, CHARS_FIELD_MAX),
+                notable: cut(c.notable, CHARS_FIELD_MAX),
+                relations: cut(c.relations, CHARS_FIELD_MAX),
+            } : null)
+            .filter(c => c && c.name)
+            .slice(0, CHARS_MAX);
+        const coveredTo = Number(v.coveredTo);
+        if (!Number.isInteger(coveredTo) || coveredTo < -1) return null;
+        return { list, coveredTo, generatedAt: Number(v.generatedAt) || 0 };
     }
     function parseStoredJSON(raw, fallback) {
         try { const v = JSON.parse(raw); return v == null ? fallback : v; } catch (e) { return fallback; }
@@ -1907,6 +1932,15 @@
                 || importedRecap.chapterCovered > localRecap.chapterCovered
                 || (importedRecap.chapterCovered === localRecap.chapterCovered && importedRecap.generatedAt > localRecap.generatedAt);
             if (importedWins) safeStorage.setItem(k('recap'), JSON.stringify(importedRecap));
+        }
+
+        // Персонажи: как recap — побеждает список, учтённый на более дальнем месте
+        const importedChars = sanitizeCharacters(imported.characters);
+        if (importedChars) {
+            const localChars = sanitizeCharacters(parseStoredJSON(safeStorage.getItem(k('characters')), null));
+            if (!localChars || importedChars.coveredTo > localChars.coveredTo) {
+                safeStorage.setItem(k('characters'), JSON.stringify(importedChars));
+            }
         }
 
         // Самое дальнее место (индекс абзаца): max — прогресс не откатывается
@@ -2467,7 +2501,7 @@
         $('materialsCloseBtn').addEventListener('click', closeModal);
     }
 
-    const MATERIAL_FIELD_LABELS = { note: 'Заметка', comment: 'Комментарий', original: 'Оригинал', question: 'Вопрос и ответ' };
+    const MATERIAL_FIELD_LABELS = { note: 'Заметка', comment: 'Комментарий', original: 'Оригинал', question: 'Вопрос и ответ', translation: 'Перевод' };
 
     // Точка сохранения для всех четырёх триггеров (заметка/комментарий/вопрос/
     // оригинал). fieldKey — 'note'|'comment'|'original'|'question' (для
@@ -2563,6 +2597,7 @@
         if (card.note) rows.push(['Заметка', card.note]);
         if (card.original) rows.push(['Оригинал', card.original]);
         if (card.comment) rows.push(['Комментарий', card.comment]);
+        if (card.translation) rows.push(['Перевод', card.translation]);
         if (card.question) rows.push(['Вопрос', card.question]);
         if (card.answer) rows.push(['Ответ', card.answer]);
         const body = `
@@ -2620,6 +2655,7 @@
             if (card.note) fields.push(['Заметка', card.note]);
             if (card.original) fields.push(['Оригинал', card.original]);
             if (card.comment) fields.push(['Комментарий', card.comment]);
+            if (card.translation) fields.push(['Перевод', card.translation]);
             if (card.question) fields.push(['Вопрос', card.question]);
             html += `
                 <div class="materials-item" data-id="${escapeAttr(card.id)}">
@@ -2678,6 +2714,7 @@
     $('assistantClose').addEventListener('click', closeAssistantPanel);
     $('assistantSummaryItem').addEventListener('click', () => { closeAssistantPanel(); generateRecap(); });
     $('assistantAskItem').addEventListener('click', () => { closeAssistantPanel(); askQuestion(); });
+    $('assistantCharsItem').addEventListener('click', () => { closeAssistantPanel(); showCharacters(); });
     $('assistantKeyItem').addEventListener('click', () => toggleAssistantKeyForm());
     ['shelfPanel','bookmarksPanel','typePanel','assistantPanel'].forEach(id => $(id).setAttribute('inert', ''));
 
@@ -2958,7 +2995,7 @@
         openModal('Как это работает', `
             <p style="margin-bottom:1rem;"><strong>1. Загрузите текст.</strong> Файл для чтения — обязателен, оригинал — по желанию. Форматы: .txt, .fb2, .epub, .pdf, .docx, .html, а также .zip с любым из этих форматов внутри.</p>
             <p style="margin-bottom:1rem;"><strong>«Читать»</strong> — открывает книгу без оригинала. <strong>LINK</strong> — открывает с оригиналом, добавляя сравнение отрывков.</p>
-            <p style="margin-bottom:1rem;"><strong>В читалке:</strong> выделите слово или фразу — появятся «❓ Вопрос» (вопрос по содержанию с этим отрывком как контекстом), «📝 Заметка» (свои слова, без ИИ и без ключа) и «📄 Оригинал» (если файл оригинала загружен). После вопроса или оригинала можно нажать «Оставить здесь» — так отрывок попадёт в «Материалы».</p>
+            <p style="margin-bottom:1rem;"><strong>В читалке:</strong> выделите слово или фразу — появятся «❓ Вопрос» (вопрос по содержанию с этим отрывком как контекстом), «📝 Заметка» (свои слова, без ИИ и без ключа), «🌐 Перевод» (художественный перевод отрывка на русский) и «📄 Оригинал» (если файл оригинала загружен). После вопроса, перевода или оригинала можно нажать «Оставить здесь» — так отрывок попадёт в «Материалы».</p>
             <p style="margin-bottom:1rem;">Любую выезжающую панель (полка, закладки, оформление, ассистент) можно закрыть не только крестиком, но и тапом по области чтения рядом.</p>
             <p style="margin-bottom:1rem;"><strong>Нижняя панель:</strong> «Аа» — размер шрифта, межстрочный интервал, поля страницы и абзацный отступ; «Метка» — закладка на видимый абзац; «Список» — все закладки; «ИИ» — «Ранее в книге», свободный вопрос по содержанию и ввод ключа; «Голос» — чтение вслух.</p>
             <p style="margin-bottom:1rem;"><strong>☰ вверху</strong> — оглавление книги. Панели прячутся при скролле — потяните вверх, нажмите кружок в углу, чтобы вернуть, или используйте кнопки ▲/▼ для прокрутки без свайпов.</p>
@@ -3269,16 +3306,31 @@
     // (groq/openrouter) — на случай, если OpenRouter тоже окажется недоступен
     // из Беларуси напрямую, не понадобится городить второй эндпоинт.
     const LINK_RELAY_URL = 'https://voicebot-iwdm.onrender.com/api/link/chat';
+    // Render на бесплатном тарифе усыпляет сервис и «просыпается» до ~50 с, а без
+    // таймаута читатель видел бы вечный спиннер. 60 с — с запасом на холодный старт.
+    const RELAY_TIMEOUT_MS = 60000;
     async function callViaRelay(provider, apiKey, messages, maxTokens, model) {
-        const response = await fetch(LINK_RELAY_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ provider, api_key: apiKey, messages, max_tokens: maxTokens || 1500, model })
-        });
-        if (!response.ok) throw new Error('Relay-сервер недоступен (HTTP ' + response.status + ')');
-        const data = await response.json();
-        if (data.status !== 'success') throw new Error(data.error || 'Ошибка relay-сервера');
-        return data.content;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), RELAY_TIMEOUT_MS);
+        try {
+            const response = await fetch(LINK_RELAY_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ provider, api_key: apiKey, messages, max_tokens: maxTokens || 1500, model }),
+                signal: ctrl.signal
+            });
+            if (!response.ok) throw new Error('Relay-сервер недоступен (HTTP ' + response.status + ')');
+            const data = await response.json();
+            if (data.status !== 'success') throw new Error(data.error || 'Ошибка relay-сервера');
+            return data.content;
+        } catch (e) {
+            if (e && e.name === 'AbortError') {
+                throw new Error('Relay-сервер не ответил за ' + (RELAY_TIMEOUT_MS / 1000) + ' с — возможно, он просыпается. Повторите через минуту.');
+            }
+            throw e;
+        } finally {
+            clearTimeout(timer);
+        }
     }
     async function callGroq(messages, maxTokens) {
         return callViaRelay('groq', READER.apiKey, messages, maxTokens);
@@ -3307,7 +3359,7 @@
     function isFatalRelayError(err) {
         // сеть до relay упала, ключ не принят или запрос отклонён целиком — другая модель не поможет
         if (err instanceof TypeError) return true;
-        return /\b401\b|\b403\b|Forbidden|Неверный формат ключа|Неверная длина ключа|Не передан api_key|Слишком большой запрос/i.test((err && err.message) || '');
+        return /\b401\b|\b403\b|Forbidden|Неверный формат ключа|Неверная длина ключа|Не передан api_key|Слишком большой запрос|не ответил за/i.test((err && err.message) || '');
     }
     async function callOpenRouterViaRelay(messages, maxTokens) {
         let lastErr = null;
@@ -3369,6 +3421,7 @@
     // для экспорта/импорта, см. вкладку ТЗ.
     let lastRecapTo = -2;
     let lastRecapText = null;
+    let lastRecapBook = '';   // без привязки к книге врезка одной книги показалась бы в другой
 
     // Свежие reasoning-модели (gpt-oss и т.п.) иногда возвращают через relay
     // необрезанный кусок внутреннего рассуждения перед самим ответом — на
@@ -3403,15 +3456,45 @@
         return hits >= Math.min(3, Math.ceil(words.length * 0.15));
     }
 
+    // Проверка для «Ранее» и «Персонажей»: строже isGroundedInSource. Слова ответа
+    // сравниваем по основе (без двух последних букв — падежи и окончания), и
+    // требуем, чтобы не меньше трети значимых слов нашлось в исходном тексте.
+    function isRecapGrounded(text, sourceText) {
+        const src = sourceText.toLowerCase().replace(/ё/g, 'е');
+        const words = (text.toLowerCase().replace(/ё/g, 'е').match(/[a-zа-я]{5,}/g) || []);
+        if (words.length < 6) return true;   // слишком коротко, чтобы судить
+        const hits = words.filter(w => src.includes(w.slice(0, Math.max(4, w.length - 2)))).length;
+        return hits >= Math.min(6, Math.ceil(words.length * 0.33));
+    }
+
+    // Меньше этого объёма прочитанного пересказывать нечего: модель начинает
+    // сочинять общие слова вместо содержания (так «Ранее» выглядело на первых процентах).
+    const RECAP_MIN_CHARS = 1500;
+    function getReadChars(toIdx) {
+        let n = 0;
+        for (let i = 0; i <= toIdx && i < ALL_PARAGRAPHS.length; i++) n += (ALL_PARAGRAPHS[i].textContent || '').length;
+        return n;
+    }
+
     async function generateRecap() {
         const endIdx = getAboveScreenIndex();
         if (endIdx < 1) {
             openModal('Ранее в книге', 'Пролистайте хотя бы экран вверх. «Ранее» собирается из того, что уже ушло с экрана, а не из страницы перед глазами.');
             return;
         }
+        if (getReadChars(endIdx) < RECAP_MIN_CHARS) {
+            openModal('Ранее в книге', 'Прочитано пока слишком мало, чтобы получилось содержательное краткое содержание. Пролистайте дальше — и «Ранее в книге» появится.');
+            return;
+        }
 
-        const { from, to, chapter } = getChapterRange(endIdx);
-        if (to === lastRecapTo && lastRecapText) {
+        // Окно — всё прочитанное с начала книги до последнего ушедшего за экран абзаца
+        // (если оно не влезает в лимит, getChapterText оставляет начало и свежий хвост).
+        const from = 0, to = endIdx;
+        const chapter = chapterOfParagraph[endIdx] ?? -1;
+        // Кэш в памяти — по книге и позиции: если ушли вперёд не больше чем на пару
+        // абзацев, показываем прежнее, а не гоняем модель из-за одного абзаца.
+        // Назад — нельзя: прежняя врезка знает то, чего на этом месте ещё нет.
+        if (lastRecapText && lastRecapBook === READER.bookKey && to >= lastRecapTo && to - lastRecapTo <= 5) {
             renderRecapModal(lastRecapText);
             return;
         }
@@ -3431,9 +3514,9 @@
                 ? 'Язык ответа: русский.'
                 : 'Язык ответа: английский. Инструкция написана по-русски, врезка должна быть по-английски.';
 
-            const prompt = `Читатель возвращается к книге ${bookLabel}. Сформируй краткий сюжетный мостик из 3–5 предложений, после которых понятно состояние героев и хочется читать дальше.
+            const prompt = `Читатель возвращается к книге ${bookLabel} после перерыва. Составь краткое содержание уже прочитанной части, чтобы можно было продолжить чтение, не перечитывая.
 
-Контекст (текст, который уже ушел с экрана):
+Прочитанный текст (с начала книги до места, где остановился читатель; если в середине есть пропуск — это сокращение для запроса, а не пропуск в книге):
 ---
 ${chapterText}
 ---
@@ -3441,15 +3524,15 @@ ${unresolvedBlock}
 ${langLine}
 
 Точка зрения и стиль:
-- Пересказывай события строго от ТРЕТЬЕГО ЛИЦА («он», «герои», «главный герой», «заключённые»).
+- Пересказывай события строго от ТРЕТЬЕГО ЛИЦА («он», «герои», «главный герой»), даже если текст написан от первого лица.
 - Категорически запрещено использовать местоимения первого лица («я», «мы», «мой», «наш»).
 
 Правила формирования ТЕКУЩЕЕ:
-- Напиши от 3 до 5 цельных предложений без нумерации, маркеров и переносов строк.
-- Сначала укажи, где находятся герои и в каком состоянии.
-- Затем — к чему привели последние действия (используй связки: «но», «поэтому», «после этого», «с тех пор»).
-- В конце — на каком нерешённом действии, мысли или ожидании остановлен текст.
-- Запрещено использовать клише: «неизвестно», «остаётся вопрос», «время покажет», «будущее покажет».
+- Напиши от 4 до 6 цельных предложений без нумерации, маркеров и переносов строк.
+- Только факты из текста выше: кто действует (называй героев по именам, как в тексте), что произошло и в каком порядке, чем закончился последний эпизод. Связки «но», «поэтому», «после этого» — приветствуются.
+- Если книга нехудожественная — перескажи основные положения и выводы по порядку.
+- Ничего не выдумывай и не используй знание этой книги вне текста выше. Если событий в тексте пока мало — так и напиши коротко, без домыслов и общих слов.
+- Не интригуй и не обращайся к читателю («что будет дальше», «время покажет» и т.п.).
 - Не пересказывай внешность и мелкие детали, от которых ничего не зависит.
 
 Правила формирования НЕЗАКРЫТО:
@@ -3459,24 +3542,25 @@ ${langLine}
 Ответь строго в таком формате:
 
 ТЕКУЩЕЕ:
-3-5 предложений единым абзацем без списков и цифр
+4-6 предложений единым абзацем без списков и цифр
 
 НЕЗАКРЫТО:
 - пункт 1
 - пункт 2`;
 
             const raw = stripReasoningLeak(await callLLM([
-                { role: 'system', content: 'Ты — литературный ассистент. Твоя задача — составить краткую врезку «Ранее в книге» строго по предоставленному отрывку.\n\nПринципы:\n1. Каждое предложение должно логически вытекать из предыдущего.\n2. Никаких выдуманных фактов, имен или угроз, которых нет в тексте.\n3. Повествование строго от третьего лица («он», «они», «главный герой»), даже если оригинальный текст написан от первого лица («я»).\n4. Никакой нумерации, дефисов или списков в блоке ТЕКУЩЕЕ — только цельный текст.\n5. Пиши строго на указанном языке. Не добавляй вступательного текста и рассуждений.' },
+                { role: 'system', content: 'Ты — литературный ассистент. Твоя задача — составить краткое содержание прочитанной части книги («Ранее в книге») строго по предоставленному тексту.\n\nПринципы:\n1. Каждое предложение должно логически вытекать из предыдущего.\n2. Никаких выдуманных фактов, имен или угроз, которых нет в тексте.\n3. Повествование строго от третьего лица («он», «они», «главный герой»), даже если оригинальный текст написан от первого лица («я»).\n4. Никакой нумерации, дефисов или списков в блоке ТЕКУЩЕЕ — только цельный текст.\n5. Пиши строго на указанном языке. Не добавляй вступательного текста и рассуждений.' },
                 { role: 'user', content: prompt }
             ], 1400));
 
             const { current, unresolved } = parseRecapResponse(raw);
-            if (!sameScript(current, chapterText) || !isGroundedInSource(current, chapterText)) {
+            if (!current || !sameScript(current, chapterText) || !isRecapGrounded(current, chapterText)) {
                 throw new Error('Модель ответила не по этому тексту или не на его языке. Попробуйте ещё раз через минуту.');
             }
 
             lastRecapTo = to;
             lastRecapText = current;
+            lastRecapBook = READER.bookKey;
 
             READER.recap = { unresolved, chapterCovered: chapter, generatedAt: Date.now() };
             bookSave('recap', JSON.stringify(READER.recap));
@@ -3487,6 +3571,238 @@ ${langLine}
         }
     }
     // (кнопка «Ранее в книге» — в панели «Ассистент», см. assistantSummaryItem)
+
+    // ============================================================
+    // «ПЕРСОНАЖИ» — кто есть кто по прочитанному, без спойлеров
+    // ============================================================
+    // Кэш на книгу (bookKey:characters): { list: [{name, who, notable, relations}],
+    // coveredTo — индекс последнего учтённого абзаца, generatedAt }. Список растёт:
+    // запрос получает прежний список и только НОВЫЙ прочитанный текст, а модель
+    // возвращает лишь новых и изменившихся персонажей — остальные остаются как были.
+    // Если читатель вернулся назад дальше CHARS_REWIND_SLACK абзацев от coveredTo,
+    // список строится заново под ЭТО место и в кэш не пишется: так нет спойлеров
+    // из дальнего прогресса, и сам дальний список не теряется.
+    const CHARS_MIN_NEW_CHARS = 1500;    // меньше нового текста — модель не зовём
+    const CHARS_REWIND_SLACK = 30;       // абзацев
+    // Длинный текст разбираем кусками; за одно нажатие — не больше maxSteps
+    // кусков (прогресс после каждого сохраняется, остальное — следующим нажатием).
+    function charsChunkLimit() { return READER.openrouterApiKey ? 24000 : 7000; }
+    function charsMaxSteps() { return READER.openrouterApiKey ? 3 : 4; }
+    let charsBusy = false;
+
+    function charNameTokens(name) {
+        return (String(name).toLowerCase().replace(/ё/g, 'е').match(/[a-zа-я0-9]+(?:-[a-zа-я0-9]+)*/g) || [])
+            .filter(t => t.length >= 2);
+    }
+    // Один и тот же человек под разными записями имени («Иван Петров», «Петров»,
+    // «Ивана Петрова»): все слова более короткого имени есть в более длинном,
+    // с поправкой на падежные окончания у слов от 5 букв.
+    function sameCharacter(a, b) {
+        const ta = charNameTokens(a), tb = charNameTokens(b);
+        if (!ta.length || !tb.length) return false;
+        const [small, big] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+        return small.every(s => big.some(t => t === s
+            || (s.length >= 5 && t.length >= 5 && (t.startsWith(s.slice(0, -1)) || s.startsWith(t.slice(0, -1))))));
+    }
+    // Имя персонажа (без скобок с прозвищами) должно хоть где-то встречаться в тексте:
+    // отсекает выдуманных персонажей слабой модели.
+    function charNameGrounded(name, sourceText) {
+        const src = sourceText.toLowerCase().replace(/ё/g, 'е');
+        const toks = charNameTokens(String(name).replace(/\(.*$/, ''));
+        const strong = toks.filter(t => t.length >= 4);
+        const pool = strong.length ? strong : toks.filter(t => t.length >= 3);
+        return pool.some(t => src.includes(t.length >= 6 ? t.slice(0, -2) : (t.length >= 5 ? t.slice(0, -1) : t)));
+    }
+    // Ответ — блоки «Имя: / Кто: / Примечателен: / Связи:» (как «ТЕКУЩЕЕ/НЕЗАКРЫТО»
+    // у «Ранее» — без JSON). Терпим markdown-звёздочки, нумерацию и пропуск пустых строк.
+    function parseCharactersResponse(raw) {
+        const keyMap = { 'имя': 'name', 'кто': 'who', 'примечателен': 'notable', 'примечательно': 'notable', 'связи': 'relations', 'отношения': 'relations' };
+        const out = [];
+        let c = null, cur = null;
+        const flush = () => { if (c && c.name) out.push(c); c = null; cur = null; };
+        String(raw).split('\n').forEach(line => {
+            const clean = line.replace(/[*_`#]/g, '').replace(/^\s*(?:[-•]|\d+[.)])\s*/, '').trim();
+            const m = /^(имя|кто|примечателен|примечательно|связи|отношения)\s*:\s*(.*)$/i.exec(clean);
+            if (m) {
+                const key = keyMap[m[1].toLowerCase()];
+                if (key === 'name') { flush(); c = { name: '', who: '', notable: '', relations: '' }; }
+                if (!c) return;   // поля до первого «Имя:» — вступление модели
+                cur = key;
+                c[key] = (c[key] ? c[key] + ' ' : '') + m[2].trim();
+            } else if (!clean) {
+                cur = null;       // пустая строка обрывает продолжение поля
+            } else if (c && cur) {
+                c[cur] += ' ' + clean;
+            }
+        });
+        flush();
+        return out;
+    }
+    // Прежний список + ответ модели (только новые/изменившиеся). Известных, которых
+    // модель не упомянула, не трогаем; пустое поле не затирает заполненное; новых
+    // принимаем, только если имя есть в тексте.
+    function mergeCharacterLists(prevList, incoming, sourceText) {
+        const result = prevList.map(c => ({ ...c }));
+        for (const nc of incoming) {
+            const old = result.find(c => sameCharacter(c.name, nc.name));
+            if (old) {
+                if (charNameTokens(nc.name).length > charNameTokens(old.name).length) old.name = nc.name;
+                ['who', 'notable', 'relations'].forEach(f => { if (nc[f]) old[f] = nc[f]; });
+            } else if (charNameGrounded(nc.name, sourceText)) {
+                result.push({ name: nc.name, who: nc.who, notable: nc.notable, relations: nc.relations });
+            }
+        }
+        return sanitizeCharacters({ list: result, coveredTo: 0 }).list;
+    }
+    function buildCharactersPrompt(prevList, chunkText, langLine, bookLabel) {
+        const full = c => `Имя: ${c.name}\nКто: ${c.who}\nПримечателен: ${c.notable}\nСвязи: ${c.relations}`;
+        let known = prevList.length ? prevList.map(full).join('\n\n') : '(пока никого)';
+        if (known.length > 5000) known = prevList.map(c => `Имя: ${c.name}\nКто: ${c.who}`).join('\n\n').slice(0, 5000);
+        return `Ты ведёшь для читателя справку «Персонажи» по книге ${bookLabel}. Справка строится ТОЛЬКО по тексту, который читатель уже прочитал, — без спойлеров.
+
+Уже известные персонажи (по предыдущим частям текста):
+---
+${known}
+---
+
+Новая прочитанная часть текста:
+---
+${chunkText}
+---
+
+${langLine}
+
+Задача: верни ТОЛЬКО тех персонажей, кого нужно добавить (они впервые значимо появились в новой части) или обновить (новая часть добавила или изменила что-то важное). Остальных не повторяй. Если ничего добавлять и менять не нужно — ответь одной строкой: Без изменений.
+
+Правила:
+- Только то, что прямо сказано в тексте выше или уже записано в известных персонажах. Не используй знание этой книги, фильма или пересказов вне текста, ничего не домысливай и не раскрывай того, что в тексте ещё не произошло.
+- В справку попадают значимые действующие лица (не более 30 в итоге); для нехудожественной книги — упомянутые люди, о которых читатель захочет вспомнить. Мимолётных статистов не включай.
+- Имя: полное имя так, как оно известно из текста; в скобках — прозвища и другие варианты имени, если они встречаются (например: «Имя Фамилия (прозвище)»).
+- Кто: одно короткое предложение — роль, профессия, положение.
+- Примечателен: одно короткое предложение — что о нём уже известно важного (поступки, характер, особенность). Без внешности и мелочей.
+- Связи: с другими персонажами через точку с запятой в виде «Имя — отношение», только из текста. Если связи пока не раскрыты — «пока не раскрыты».
+- Если о поле в тексте ничего нет — «пока не сказано».
+- Третье лицо, без оценок и без обращения к читателю.
+
+Формат ответа — только блоки, разделённые пустой строкой, без вступлений и заголовков:
+
+Имя: ...
+Кто: ...
+Примечателен: ...
+Связи: ...`;
+    }
+
+    function renderCharacters(data, opts) {
+        const total = ALL_PARAGRAPHS.length || 1;
+        const pct = Math.max(0, Math.min(100, Math.round((data.coveredTo + 1) / total * 100)));
+        const field = (label, text) => {
+            if (!text) return '';
+            const muted = /^пока не /i.test(text);
+            return `<div class="comment-text" style="margin-top:.3rem;${muted ? 'opacity:.6;' : ''}"><b>${label}:</b> ${escapeHtml(text)}</div>`;
+        };
+        const cards = data.list.length
+            ? data.list.map(c => `
+                <div style="background:var(--bg-soft);padding:.7rem .8rem;border-radius:8px;margin-bottom:.6rem;">
+                    <div style="font-weight:700;color:var(--accent);">${escapeHtml(c.name)}</div>
+                    ${c.who ? `<div class="comment-text" style="margin-top:.25rem;">${escapeHtml(c.who)}</div>` : ''}
+                    ${field('Примечателен', c.notable)}
+                    ${field('Связи', c.relations)}
+                </div>`).join('')
+            : '<div class="comment-text">Значимых персонажей пока нет.</div>';
+        let note;
+        if (opts.rewind) note = 'Вы вернулись назад: список построен для текущего места и не сохранён — полный остался в кэше.';
+        else if (opts.behind) note = `Учтено прочитанное до ${pct}% книги. Нажмите «Персонажи» ещё раз, чтобы разобрать остальное.`;
+        else if (opts.needKey) note = `Учтено прочитанное до ${pct}% книги. Чтобы дополнить список новыми персонажами, нужен ключ API.`;
+        else note = `Учтено прочитанное до ${pct}% книги. Новые персонажи добавятся по мере чтения.`;
+        const rebuild = opts.rewind ? '' : '<button type="button" class="btn-primary" id="charsRebuildBtn" style="opacity:.85;">Пересобрать с нуля</button>';
+        openModal('👥 Персонажи', cards
+            + `<p style="margin-top:.8rem;font-family:Inter,sans-serif;font-size:.75rem;color:var(--text-soft);">${escapeHtml(note)}</p>`
+            + rebuild);
+        const btn = $('modalBody').querySelector('#charsRebuildBtn');
+        if (btn) btn.addEventListener('click', () => showCharacters(true));
+    }
+
+    async function showCharacters(force) {
+        if (charsBusy) return;
+        const readTo = getCurrentParagraphIndex();   // низ экрана: всё, что читатель уже видел
+        if (readTo < 1) {
+            openModal('👥 Персонажи', 'Прочитайте хотя бы несколько абзацев — тогда будет о ком рассказать.');
+            return;
+        }
+
+        const cached = sanitizeCharacters(parseStoredJSON(bookLoad('characters'), null));
+        const base = force ? null : cached;
+        const rewind = !!(base && base.coveredTo > readTo + CHARS_REWIND_SLACK);
+        const useCache = !!base && !rewind;
+        let list = useCache ? base.list : [];
+        const from = useCache ? base.coveredTo + 1 : 0;
+
+        let newChars = 0;
+        for (let i = from; i <= readTo; i++) newChars += (ALL_PARAGRAPHS[i].textContent || '').length;
+        if (newChars < CHARS_MIN_NEW_CHARS) {
+            // нового текста мало: кэш актуален (ключ не нужен); без кэша — рассказывать не о ком
+            if (useCache) renderCharacters(base, {});
+            else openModal('👥 Персонажи', 'Прочитано пока слишком мало, чтобы выделить персонажей. Пролистайте дальше.');
+            return;
+        }
+        if (!READER.apiKey && !READER.openrouterApiKey) {
+            if (useCache) renderCharacters(base, { needKey: true });
+            else promptForApiKey(() => showCharacters(force));
+            return;
+        }
+
+        // Новый текст — на куски по лимиту символов (длинный абзац усекаем)
+        const limit = charsChunkLimit();
+        const chunks = [];
+        let buf = [], len = 0;
+        for (let i = from; i <= readTo; i++) {
+            const t = (ALL_PARAGRAPHS[i].textContent || '').trim();
+            if (!t) continue;
+            const piece = t.length > limit ? t.slice(0, limit) : t;
+            if (buf.length && len + piece.length + 1 > limit) {
+                chunks.push({ text: buf.join('\n'), lastIdx: i - 1 });
+                buf = []; len = 0;
+            }
+            buf.push(piece); len += piece.length + 1;
+        }
+        if (buf.length) chunks.push({ text: buf.join('\n'), lastIdx: readTo });
+        const steps = chunks.slice(0, charsMaxSteps());
+        const bookLabel = READER.bookTitle ? `«${READER.bookTitle}»` : 'загруженного текста';
+
+        charsBusy = true;
+        let covered = from - 1;
+        try {
+            for (let s = 0; s < steps.length; s++) {
+                const chunk = steps[s];
+                openModal('👥 Персонажи', `<div class="loading"><div class="loading-spinner"></div>Собираю справку${steps.length > 1 ? ` (часть ${s + 1} из ${steps.length})` : ''}...</div>`);
+                const langLine = detectLang(chunk.text) === 'ru-RU'
+                    ? 'Язык ответа: русский.'
+                    : 'Язык ответа: английский (значения полей — по-английски). Инструкция написана по-русски. Слова «Имя», «Кто», «Примечателен», «Связи» оставь как есть.';
+                const raw = stripReasoningLeak(await callLLM([
+                    { role: 'system', content: 'Ты — аккуратный редактор книжной справки. Отвечаешь строго по предоставленному тексту, без выдумок, домыслов и спойлеров. Никаких вступлений и рассуждений — только формат из задания.' },
+                    { role: 'user', content: buildCharactersPrompt(list, chunk.text, langLine, bookLabel) }
+                ], 2500));
+                const parsed = parseCharactersResponse(raw);
+                if (parsed.length) {
+                    const body = parsed.map(c => `${c.name} ${c.who} ${c.notable} ${c.relations}`).join(' ');
+                    if (!sameScript(body, chunk.text)) throw new Error('Модель ответила не на языке текста. Попробуйте ещё раз через минуту.');
+                } else if (!list.length && !/без изменений/i.test(raw)) {
+                    throw new Error('Модель не вернула список персонажей в нужном формате. Попробуйте ещё раз.');
+                }
+                list = mergeCharacterLists(list, parsed, chunk.text);
+                covered = chunk.lastIdx;
+                // В режиме «вернулся назад» кэш не трогаем (см. комментарий выше)
+                if (!rewind) bookSave('characters', JSON.stringify({ list, coveredTo: covered, generatedAt: Date.now() }));
+            }
+            renderCharacters({ list, coveredTo: covered }, { rewind, behind: chunks.length > steps.length });
+        } catch (err) {
+            const saved = !rewind && covered >= from;
+            openModal('👥 Персонажи', `<div style="color:#ff6b6b;">❌ Ошибка: ${escapeHtml(err.message)}</div>`
+                + (saved ? '<p style="margin-top:.8rem;font-family:Inter,sans-serif;font-size:.8rem;color:var(--text-soft);">Часть работы сохранена — нажмите «Персонажи» ещё раз, и разбор продолжится с этого места.</p>' : ''));
+        } finally {
+            charsBusy = false;
+        }
+    }
 
     // «Вопрос по содержанию» — в отличие от «Комментария» (который разбирает
     // ВЫДЕЛЕННЫЙ отрывок), это свободный вопрос без выделения текста: кто
@@ -3643,7 +3959,7 @@ ${excerptBlock}
     // (кнопка вопроса дублирована в тулбаре выделения — см. selectionAskBtn — и в панели «Ассистент» — см. assistantAskItem)
 
     // ============================================================
-    // ТУЛБАР ВЫДЕЛЕНИЯ: «Вопрос», «Заметка», «Оригинал»
+    // ТУЛБАР ВЫДЕЛЕНИЯ: «Вопрос», «Заметка», «Перевод», «Оригинал»
     // ============================================================
     const selectionToolbar = $('selectionToolbar');
     let selectionTimeout = null;
@@ -3699,6 +4015,64 @@ ${excerptBlock}
             if (!note) { closeModal(); return; }
             offerSaveToMaterials(para.id, 'note', selected, note);
         });
+    });
+
+    // --- «Перевод»: художественный перевод выделенного отрывка на русский ---
+    // В отличие от «Оригинала», результат ЗАВЕДОМО на другом языке/алфавите,
+    // чем выделение — поэтому здесь не применяем sameScript/isGroundedInSource
+    // (эти эвристики написаны для пересказа/комментария на языке исходника
+    // и ошибочно отклонили бы корректный перевод).
+    $('selectionTranslateBtn').addEventListener('click', async () => {
+        const sel = window.getSelection();
+        const selected = sel.toString().trim();
+        if (!selected) return;
+        if (!READER.apiKey && !READER.openrouterApiKey) { promptForApiKey(); return; }
+
+        const anchorEl = sel.anchorNode && sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+        const para = anchorEl ? anchorEl.closest('p[id^="p-"]') : null;
+        selectionToolbar.classList.remove('open');
+        openModal('🌐 Перевод', '<div class="loading"><div class="loading-spinner"></div>Перевожу...</div>');
+
+        try {
+            const prompt = `# Role
+Ты — профессиональный литературный переводчик на русский язык (с любого исходного языка — определи его сам по тексту ниже).
+
+# Task
+Переведи следующий отрывок на русский язык.
+
+# Constraints & Style
+1. Сохраняй стиль и тон оригинала. Если текст разговорный — переводи разговорно. Если это высоколитературный язык — используй соответствующую лексику. Не делай перевод «скучным» или канцелярским.
+2. Не переводи дословно. Сохраняй смысл, образы и эмоциональную окраску, но адаптируй фразы, чтобы они звучали естественно на русском.
+3. Соблюдай ритм. Если в оригинале есть короткие рубленые фразы или длинные потоки сознания — передай это и в переводе.
+4. Не добавляй от себя. Не исправляй ошибки оригинала (если они не мешают смыслу), не перефразируй без необходимости.
+5. Если встречаются идиомы или культурные отсылки, которые не имеют прямого аналога, передай их смысл через понятное русское выражение, сохраняя образность оригинала. Если есть непереводимые слова (например, бренды, специфические термины), оставь их на латинице или транслитерируй, если это уместно.
+6. Если отрывок уже на русском — ответь тем же текстом без изменений.
+7. Формат вывода: выдай только перевод, без пояснений, комментариев или кавычек в начале/конце.
+
+# Source Text
+"""
+${selected}
+"""`;
+
+            const translation = await callLLM([
+                { role: 'system', content: 'Ты — профессиональный литературный переводчик. Отвечаешь только переводом, без вступлений и пояснений.' },
+                { role: 'user', content: prompt }
+            ], 900);
+
+            openModal('🌐 Перевод', `
+                <div style="margin-bottom:1rem;">
+                    <div style="font-weight:700;color:var(--accent);margin-bottom:.3rem;">Оригинал:</div>
+                    <div style="background:var(--bg-soft);padding:.7rem;border-radius:8px;font-style:italic;">${escapeHtml(selected)}</div>
+                </div>
+                <div>
+                    <div style="font-weight:700;color:var(--accent);margin-bottom:.3rem;">Перевод:</div>
+                    <div style="background:var(--bg-soft);padding:.7rem;border-radius:8px;">${escapeHtml(translation)}</div>
+                </div>
+            `);
+            if (para) appendMaterialsSaveBar(() => offerSaveToMaterials(para.id, 'translation', selected, translation));
+        } catch (err) {
+            openModal('Перевод', `<div style="color:#ff6b6b;">❌ Ошибка: ${escapeHtml(err.message)}</div>`);
+        }
     });
 
     // --- «Оригинал»: сравнение выделения с загруженным файлом B ---

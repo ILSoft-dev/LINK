@@ -3,15 +3,20 @@
 // либо загружается пользователем заново; сервис-воркер отвечает только за то,
 // чтобы САМО приложение открывалось без сети.
 
-const CACHE_VERSION = 'link-shell-v16';
-const APP_SHELL = [
+const CACHE_VERSION = 'link-shell-v18';
+// Ядро: без него приложение не запустится — ставим «всё или ничего».
+const APP_CORE = [
     './',
     './index.html',
     './manifest.json',
     './jszip.min.js',
+    './fonts.css',
+];
+// Остальное (шрифты, иконки, PDF-библиотека): один недоступный файл не должен
+// ронять установку воркера целиком — кэшируем что получится.
+const APP_OPTIONAL = [
     './pdf.min.mjs',
     './pdf.worker.min.mjs',
-    './fonts.css',
     './fonts/pt-serif-latin-400-normal.woff2',
     './fonts/pt-serif-cyrillic-400-normal.woff2',
     './fonts/pt-serif-cyrillic-ext-400-normal.woff2',
@@ -48,7 +53,8 @@ const APP_SHELL = [
 self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(CACHE_VERSION)
-            .then((cache) => cache.addAll(APP_SHELL))
+            .then((cache) => cache.addAll(APP_CORE)
+                .then(() => Promise.allSettled(APP_OPTIONAL.map((url) => cache.add(url)))))
             .then(() => self.skipWaiting())
     );
 });
@@ -63,21 +69,34 @@ self.addEventListener('activate', (event) => {
     );
 });
 
+const NAV_TIMEOUT_MS = 4000;
+async function handleNavigate(event) {
+    const req = event.request;
+    const network = fetch(req).then((res) => {
+        if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy));
+        }
+        return res;
+    });
+    event.waitUntil(network.catch(() => {}));   // дать воркеру дописать кэш, даже если ответили из кэша
+    const cached = await caches.match('./index.html');
+    if (!cached) return network;                // кэша нет (первый запуск) — ждём сеть сколько нужно
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(null), NAV_TIMEOUT_MS));
+    const res = await Promise.race([network.catch(() => null), timeout]);
+    return res || cached;
+}
+
 self.addEventListener('fetch', (event) => {
     const req = event.request;
     if (req.method !== 'GET') return; // не трогаем POST к api.groq.com и т.п.
 
-    // Сама страница: сеть в приоритете (чтобы видеть свежую версию онлайн),
-    // но при отсутствии сети — открываем из кэша, чтобы приложение вообще запустилось
+    // Сама страница: сеть в приоритете (чтобы видеть свежую версию онлайн), но
+    // если кэш есть, а сеть молчит дольше NAV_TIMEOUT_MS (плохой мобильный
+    // интернет), открываем из кэша сразу; ответ сети всё равно дойдёт до кэша
+    // и будет показан при следующем запуске.
     if (req.mode === 'navigate') {
-        event.respondWith(
-            fetch(req)
-                .then((res) => {
-                    caches.open(CACHE_VERSION).then((cache) => cache.put(req, res.clone()));
-                    return res;
-                })
-                .catch(() => caches.match('./index.html'))
-        );
+        event.respondWith(handleNavigate(event));
         return;
     }
 
@@ -90,7 +109,7 @@ self.addEventListener('fetch', (event) => {
                     caches.open(CACHE_VERSION).then((cache) => cache.put(req, res.clone()));
                 }
                 return res;
-            }).catch(() => cached);
+            }).catch(() => cached || Response.error());
         })
     );
 });
