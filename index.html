@@ -3074,9 +3074,12 @@
     function hasReadableText(el) { return /[\p{L}\p{N}]/u.test(el.textContent); }
     const EDGE_TTS_VOICES = ['ru-RU-SvetlanaNeural', 'ru-RU-DmitryNeural'];
     let ttsVoice = safeStorage.getItem('link_ttsVoice') || '';
+    const TTS_SPEEDS = [0.95, 1, 1.15, 1.3, 1.5];
+    let ttsSpeed = Number(safeStorage.getItem('link_ttsSpeed'));
     let ttsAudioContext;
     let ttsAudioSource;
     let ttsRequest;
+    let ttsPrefetch;
     let ttsCloud = false;
 
     function openTtsSettings() {
@@ -3088,46 +3091,94 @@
                     <option value="ru-RU-SvetlanaNeural">Светлана · Edge TTS</option>
                     <option value="ru-RU-DmitryNeural">Дмитрий · Edge TTS</option>
                 </select>
+                <div style="margin-top:.8rem;">
+                    <label for="ttsSpeed">Скорость</label>
+                    <select id="ttsSpeed">${TTS_SPEEDS.map(speed =>
+                        `<option value="${speed}">${String(speed).replace('.', ',')}×</option>`).join('')}</select>
+                </div>
                 <p style="margin-top:.8rem;">Для голосов Edge TTS нужен сервер LINK и интернет. Читаемые фрагменты отправляются в онлайн-службу Microsoft Edge.</p>
                 <button class="btn-primary" type="submit" style="margin-top:.8rem;">Сохранить</button>
             </form>
         `);
         const voice = $('ttsVoice');
         voice.value = EDGE_TTS_VOICES.includes(ttsVoice) ? ttsVoice : '';
+        const speed = $('ttsSpeed');
+        const syncDefaultSpeed = () => {
+            if (!speed.value) speed.value = voice.value ? '1.15' : '0.95';
+        };
+        speed.value = String(ttsSpeed);
+        voice.addEventListener('change', syncDefaultSpeed);
+        syncDefaultSpeed();
         $('ttsSettings').addEventListener('submit', event => {
             event.preventDefault();
             if (ttsActive) ttsStop(true);
             ttsVoice = voice.value;
+            ttsSpeed = Number(speed.value);
             safeStorage.setItem('link_ttsVoice', ttsVoice);
+            safeStorage.setItem('link_ttsSpeed', String(ttsSpeed));
             closeModal();
         });
     }
 
-    async function ttsSpeakEdge(session) {
-        const request = new AbortController();
-        ttsRequest = request;
-        try {
-            const endpoint = location.origin === 'https://ilsoft-dev.github.io'
-                ? new URL('tts', LINK_RELAY_URL)
-                : './api/tts';
-            const response = await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ voice: ttsVoice, text: ttsChunks[ttsChunkPos] }),
-                signal: request.signal
+    async function loadTtsAudio(text, signal) {
+        const endpoint = location.origin === 'https://ilsoft-dev.github.io'
+            ? new URL('tts', LINK_RELAY_URL)
+            : './api/tts';
+        const options = {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ voice: ttsVoice, text }),
+            signal
+        };
+        let response = await fetch(endpoint, options);
+        if ([502, 503, 504].includes(response.status)) {
+            await response.body?.cancel();
+            await new Promise(resolve => setTimeout(resolve, 600));
+            // Edge TTS иногда возвращает ошибку для реплики с начальным тире.
+            const retryText = text.replace(/^\s*[—–]\s+/, '');
+            response = await fetch(endpoint, {
+                ...options,
+                body: JSON.stringify({ voice: ttsVoice, text: retryText })
             });
-            if (response.status === 404 || response.status === 405 || response.status === 501) {
-                throw new Error('На этом сайте не запущен сервер Edge TTS.');
-            }
-            if (!response.ok || !response.headers.get('Content-Type')?.startsWith('audio/')) {
-                throw new Error('Служба Edge TTS не вернула аудио. Попробуйте ещё раз или выберите системный голос.');
-            }
-            const audio = await response.arrayBuffer();
+        }
+        if ([404, 405, 501].includes(response.status)) {
+            throw new Error('На этом сайте не запущен сервер Edge TTS.');
+        }
+        if (!response.ok || !response.headers.get('Content-Type')?.startsWith('audio/')) {
+            throw new Error('Служба Edge TTS не вернула аудио. Нажмите динамик, чтобы повторить с текущего абзаца.');
+        }
+        return ttsAudioContext.decodeAudioData(await response.arrayBuffer());
+    }
+
+    function nextReadableTtsParagraph(after) {
+        let index = after + 1;
+        while (index < ALL_PARAGRAPHS.length && !hasReadableText(ALL_PARAGRAPHS[index])) index++;
+        return index;
+    }
+
+    function ttsTextChunks(paragraph) {
+        return splitForTTS(paragraph.textContent.trim(), ttsCloud ? 2000 : TTS_MAX_CHUNK);
+    }
+
+    async function ttsSpeakEdge(session) {
+        const text = ttsChunks[ttsChunkPos];
+        try {
+            const audio = ttsPrefetch?.text === text
+                ? ttsPrefetch.audio
+                : loadTtsAudio(text, ttsRequest.signal);
+            ttsPrefetch = null;
+            const buffer = await audio;
             if (session !== ttsSession) return;
-            const buffer = await ttsAudioContext.decodeAudioData(audio);
-            if (session !== ttsSession) return;
+            const nextParagraph = ALL_PARAGRAPHS[nextReadableTtsParagraph(ttsParaIdx)];
+            const nextText = ttsChunks[ttsChunkPos + 1] ?? (nextParagraph && ttsTextChunks(nextParagraph)[0]);
+            if (nextText) {
+                const audio = loadTtsAudio(nextText, ttsRequest.signal);
+                audio.catch(() => {}); // Ошибка отображается, если очередь дойдёт до этого фрагмента.
+                ttsPrefetch = { text: nextText, audio };
+            }
             const source = ttsAudioContext.createBufferSource();
             source.buffer = buffer;
+            source.playbackRate.value = TTS_SPEEDS.includes(ttsSpeed) ? ttsSpeed : 1.15;
             source.connect(ttsAudioContext.destination);
             source.onended = () => {
                 source.disconnect();
@@ -3140,8 +3191,6 @@
             source.start();
         } catch (error) {
             ttsEdgeFailure(session, error.message);
-        } finally {
-            if (ttsRequest === request) ttsRequest = null;
         }
     }
 
@@ -3157,7 +3206,7 @@
         if (ttsCloud) { ttsSpeakEdge(session); return; }
         const u = new SpeechSynthesisUtterance(ttsChunks[ttsChunkPos]);
         u.lang = ttsLang;
-        u.rate = 0.95;
+        u.rate = TTS_SPEEDS.includes(ttsSpeed) ? ttsSpeed : 0.95;
         const voice = ttsPickVoice(ttsLang);
         if (voice) u.voice = voice;
         u.onend = () => { if (session !== ttsSession) return; ttsChunkPos++; ttsSpeakChunk(session); };
@@ -3171,15 +3220,14 @@
     }
     function ttsNextParagraph(session) {
         if (session !== ttsSession) return;
-        let i = ttsParaIdx + 1;
-        while (i < ALL_PARAGRAPHS.length && !hasReadableText(ALL_PARAGRAPHS[i])) i++;
+        const i = nextReadableTtsParagraph(ttsParaIdx);
         if (i >= ALL_PARAGRAPHS.length) { ttsStop(false); return; }   // книга кончилась
         ttsParaIdx = i;
         ttsMark(i);
         ttsKeepInView(ALL_PARAGRAPHS[i]);
         const text = ALL_PARAGRAPHS[i].textContent.trim();
         ttsLang = detectLang(text);
-        ttsChunks = splitForTTS(text, ttsCloud ? 2000 : TTS_MAX_CHUNK);
+        ttsChunks = ttsTextChunks(ALL_PARAGRAPHS[i]);
         ttsChunkPos = 0;
         ttsSpeakChunk(session);
     }
@@ -3192,6 +3240,7 @@
         ttsParaIdx = fromIdx - 1;                      // ttsNextParagraph возьмёт именно fromIdx
         if (ttsCloud) {
             try {
+                ttsRequest = new AbortController();
                 ttsAudioContext ??= new AudioContext();
                 ttsAudioContext.resume()
                     .then(() => ttsNextParagraph(session))
@@ -3218,19 +3267,24 @@
             }
             ttsRequest?.abort();
             ttsRequest = null;
+            ttsPrefetch = null;
         } else {
             window.speechSynthesis?.cancel();
         }
         if (ttsPaused) { ttsSetIndicator('paused'); }
         else { ttsSetIndicator('off'); ttsMark(-1); ttsParaIdx = -1; }
     }
-    // Первый абзац, который хоть частично на экране
+    // Пропускаем абзацы, целиком ушедшие за верхнюю панель.
     function firstVisibleParagraphIndex() {
-        if (!ALL_PARAGRAPHS.length) return -1;
-        let i = Math.max(0, paragraphIndexAtY(window.scrollY + 1));
-        while (i < ALL_PARAGRAPHS.length - 1 &&
-               (ALL_PARAGRAPHS[i].offsetTop + ALL_PARAGRAPHS[i].offsetHeight < window.scrollY + 40 || !hasReadableText(ALL_PARAGRAPHS[i]))) i++;
-        return i;
+        const top = Math.max(0, $('readerTopbar').getBoundingClientRect().bottom);
+        let lo = 0, hi = ALL_PARAGRAPHS.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (ALL_PARAGRAPHS[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
+            else hi = mid;
+        }
+        const index = nextReadableTtsParagraph(lo - 1);
+        return index < ALL_PARAGRAPHS.length ? index : -1;
     }
     function toggleTTS() {
         if (ttsActive) { ttsStop(true); return; }
@@ -3241,9 +3295,9 @@
         }
         let from = firstVisibleParagraphIndex();
         if (ttsPaused && ttsParaIdx >= 0 && ALL_PARAGRAPHS[ttsParaIdx]) {
-            // продолжаем с того же абзаца, если читатель не уехал далеко от него
+            // Продолжаем с того же абзаца, если он ещё виден.
             const r = ALL_PARAGRAPHS[ttsParaIdx].getBoundingClientRect();
-            if (r.bottom > -window.innerHeight && r.top < window.innerHeight * 2) from = ttsParaIdx;
+            if (r.bottom > Math.max(0, $('readerTopbar').getBoundingClientRect().bottom) && r.top < window.innerHeight) from = ttsParaIdx;
         }
         if (from < 0) { openModal('Чтение вслух', 'Нет текста для чтения.'); return; }
         ttsStart(from);
