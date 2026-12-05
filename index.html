@@ -270,6 +270,7 @@
        вместо голых иконок без подписи. SVG использует stroke="currentColor",
        поэтому автоматически монохромный, в цвет темы (не цветной эмодзи). */
     .ctrl-wrap{ display:flex; flex-direction:column; align-items:center; gap:.2rem; }
+    button.ctrl-label{ background:none; border:0; padding:.15rem 0; cursor:pointer; }
     .ctrl-label{ font-family:'Inter',sans-serif; font-size:.62rem; color:var(--text-soft); }
     .icon-svg{ width:18px; height:18px; display:block; }
 
@@ -654,7 +655,7 @@
 
         <div class="tts-indicator" id="ttsIndicator">🔊 читаю…</div>
 
-        <div class="book-content" id="bookContent"></div>
+        <main id="bookContent" class="book-content"><article id="bookArticle"></article></main>
 
         <div class="bottom-panel" id="bottomPanel">
             <div class="controls">
@@ -683,10 +684,10 @@
                     <span class="ctrl-label">ИИ</span>
                 </div>
                 <div class="ctrl-wrap">
-                    <button id="ttsBtn" class="round-btn" title="Читать вслух">
+                    <button id="ttsBtn" class="round-btn" title="Читать вслух" aria-label="Читать вслух">
                         <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>
                     </button>
-                    <span class="ctrl-label">Голос</span>
+                    <button type="button" class="ctrl-label" id="ttsSettingsBtn" aria-label="Выбрать голос">Голос ▾</button>
                 </div>
             </div>
         </div>
@@ -856,7 +857,10 @@
         };
     })();
 
-    const $ = id => document.getElementById(id);
+    const uploadScreen = document.getElementById('uploadScreen');
+    const uploadPosition = document.createComment('upload screen');
+    const $ = id => document.getElementById(id)
+        || (id === uploadScreen.id ? uploadScreen : uploadScreen.querySelector('#' + CSS.escape(id)));
 
     // ============================================================
     // ТЕМА И РАЗМЕР ШРИФТА (глобальные настройки — не привязаны к книге)
@@ -1449,7 +1453,7 @@
         $('linkBtn').disabled = !(aReady && bReady);
 
         const bothReady = aReady && bReady;
-        const swapRow = document.querySelector('.swap-row');
+        const swapRow = uploadScreen.querySelector('.swap-row');
         swapRow.classList.toggle('connected', bothReady);
         if (bothReady && !wasBothReady) {
             swapRow.classList.remove('pulse');
@@ -2061,7 +2065,7 @@
     });
 
     function renderBook(parsedA) {
-        const container = $('bookContent');
+        const container = $('bookArticle');
         let html = '';
         let idx = 0;
         parsedA.chapters.forEach(ch => {
@@ -2119,7 +2123,8 @@
         // Кнопка "Оригинал" в тулбаре выделения доступна только если файл B загружен и выбран LINK
         $('selectionOriginalBtn').style.display = READER.hasOriginal ? 'flex' : 'none';
 
-        document.getElementById('uploadScreen').style.display = 'none';
+        // Убираем текст экрана загрузки из документа для браузерной озвучки.
+        uploadScreen.replaceWith(uploadPosition);
         document.getElementById('readerView').classList.add('active');
 
         // Переносим кнопку темы в верхнюю панель читалки — иначе она,
@@ -2202,7 +2207,7 @@
         saveToShelf();
         ttsStop(false);
         document.getElementById('readerView').classList.remove('active');
-        document.getElementById('uploadScreen').style.display = '';
+        uploadPosition.replaceWith(uploadScreen);
         // Возвращаем кнопку темы в её обычный плавающий угол на экране загрузки
         $('themeToggle').classList.remove('in-topbar');
         document.body.insertBefore($('themeToggle'), document.body.firstChild);
@@ -3025,16 +3030,16 @@
         const lat = (text.match(/[a-z]/gi) || []).length;
         return cyr >= lat ? 'ru-RU' : 'en-US';
     }
-    function splitForTTS(text) {
+    function splitForTTS(text, chunkLimit = TTS_MAX_CHUNK) {
         const sentences = text.match(/[^.!?…]+[.!?…]+["»”)]*\s*|[^.!?…]+$/g) || [text];
         const out = [];
         let cur = '';
         for (const sent of sentences) {
-            if (cur && cur.length + sent.length > TTS_MAX_CHUNK) { out.push(cur.trim()); cur = ''; }
+            if (cur && cur.length + sent.length > chunkLimit) { out.push(cur.trim()); cur = ''; }
             cur += sent;
-            while (cur.length > TTS_MAX_CHUNK * 1.4) {   // одно очень длинное предложение — режем по пробелу
-                let cut = cur.lastIndexOf(' ', TTS_MAX_CHUNK);
-                if (cut < 40) cut = TTS_MAX_CHUNK;
+            while (cur.length > chunkLimit * 1.4) {   // одно очень длинное предложение — режем по пробелу
+                let cut = cur.lastIndexOf(' ', chunkLimit);
+                if (cut < 40) cut = chunkLimit;
                 out.push(cur.slice(0, cut).trim());
                 cur = cur.slice(cut);
             }
@@ -3067,9 +3072,89 @@
         window.scrollTo({ top: window.scrollY + r.top - window.innerHeight * 0.22, behavior: 'smooth' });
     }
     function hasReadableText(el) { return /[\p{L}\p{N}]/u.test(el.textContent); }
+    const EDGE_TTS_VOICES = ['ru-RU-SvetlanaNeural', 'ru-RU-DmitryNeural'];
+    let ttsVoice = safeStorage.getItem('link_ttsVoice') || '';
+    let ttsAudioContext;
+    let ttsAudioSource;
+    let ttsRequest;
+    let ttsCloud = false;
+
+    function openTtsSettings() {
+        openModal('Голос', `
+            <form id="ttsSettings">
+                <label for="ttsVoice">Голос озвучки</label>
+                <select id="ttsVoice">
+                    <option value="">Системный</option>
+                    <option value="ru-RU-SvetlanaNeural">Светлана · Edge TTS</option>
+                    <option value="ru-RU-DmitryNeural">Дмитрий · Edge TTS</option>
+                </select>
+                <p style="margin-top:.8rem;">Для голосов Edge TTS нужен сервер LINK и интернет. Читаемые фрагменты отправляются в онлайн-службу Microsoft Edge.</p>
+                <button class="btn-primary" type="submit" style="margin-top:.8rem;">Сохранить</button>
+            </form>
+        `);
+        const voice = $('ttsVoice');
+        voice.value = EDGE_TTS_VOICES.includes(ttsVoice) ? ttsVoice : '';
+        $('ttsSettings').addEventListener('submit', event => {
+            event.preventDefault();
+            if (ttsActive) ttsStop(true);
+            ttsVoice = voice.value;
+            safeStorage.setItem('link_ttsVoice', ttsVoice);
+            closeModal();
+        });
+    }
+
+    async function ttsSpeakEdge(session) {
+        const request = new AbortController();
+        ttsRequest = request;
+        try {
+            const endpoint = location.origin === 'https://ilsoft-dev.github.io'
+                ? new URL('tts', LINK_RELAY_URL)
+                : './api/tts';
+            const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ voice: ttsVoice, text: ttsChunks[ttsChunkPos] }),
+                signal: request.signal
+            });
+            if (response.status === 404 || response.status === 405 || response.status === 501) {
+                throw new Error('На этом сайте не запущен сервер Edge TTS.');
+            }
+            if (!response.ok || !response.headers.get('Content-Type')?.startsWith('audio/')) {
+                throw new Error('Служба Edge TTS не вернула аудио. Попробуйте ещё раз или выберите системный голос.');
+            }
+            const audio = await response.arrayBuffer();
+            if (session !== ttsSession) return;
+            const buffer = await ttsAudioContext.decodeAudioData(audio);
+            if (session !== ttsSession) return;
+            const source = ttsAudioContext.createBufferSource();
+            source.buffer = buffer;
+            source.connect(ttsAudioContext.destination);
+            source.onended = () => {
+                source.disconnect();
+                if (session !== ttsSession) return;
+                ttsAudioSource = null;
+                ttsChunkPos++;
+                ttsSpeakChunk(session);
+            };
+            ttsAudioSource = source;
+            source.start();
+        } catch (error) {
+            ttsEdgeFailure(session, error.message);
+        } finally {
+            if (ttsRequest === request) ttsRequest = null;
+        }
+    }
+
+    function ttsEdgeFailure(session, message) {
+        if (session !== ttsSession) return;
+        ttsStop(true);
+        openModal('Чтение вслух', escapeHtml(message || 'Не удалось запустить Edge TTS.'));
+    }
+
     function ttsSpeakChunk(session) {
         if (session !== ttsSession) return;
         if (ttsChunkPos >= ttsChunks.length) { ttsNextParagraph(session); return; }
+        if (ttsCloud) { ttsSpeakEdge(session); return; }
         const u = new SpeechSynthesisUtterance(ttsChunks[ttsChunkPos]);
         u.lang = ttsLang;
         u.rate = 0.95;
@@ -3094,26 +3179,48 @@
         ttsKeepInView(ALL_PARAGRAPHS[i]);
         const text = ALL_PARAGRAPHS[i].textContent.trim();
         ttsLang = detectLang(text);
-        ttsChunks = splitForTTS(text);
+        ttsChunks = splitForTTS(text, ttsCloud ? 2000 : TTS_MAX_CHUNK);
         ttsChunkPos = 0;
         ttsSpeakChunk(session);
     }
     function ttsStart(fromIdx) {
         ttsSession++;
         const session = ttsSession;
-        window.speechSynthesis.cancel();
         ttsActive = true;
         ttsPaused = false;
         ttsSetIndicator('on');
         ttsParaIdx = fromIdx - 1;                      // ttsNextParagraph возьмёт именно fromIdx
-        setTimeout(() => ttsNextParagraph(session), 60);   // после cancel() Chrome иногда глотает немедленный speak()
+        if (ttsCloud) {
+            try {
+                ttsAudioContext ??= new AudioContext();
+                ttsAudioContext.resume()
+                    .then(() => ttsNextParagraph(session))
+                    .catch(() => ttsEdgeFailure(session));
+            } catch {
+                ttsEdgeFailure(session);
+            }
+        } else {
+            window.speechSynthesis.cancel();
+            setTimeout(() => ttsNextParagraph(session), 60); // после cancel() Chrome иногда глотает немедленный speak()
+        }
     }
     // paused=true — пауза с запоминанием абзаца; false — полная остановка
     function ttsStop(paused) {
         ttsSession++;
         ttsActive = false;
         ttsPaused = !!paused && ttsParaIdx >= 0;
-        if (window.speechSynthesis) window.speechSynthesis.cancel();
+        if (ttsCloud) {
+            if (ttsAudioSource) {
+                ttsAudioSource.onended = null;
+                ttsAudioSource.stop();
+                ttsAudioSource.disconnect();
+                ttsAudioSource = null;
+            }
+            ttsRequest?.abort();
+            ttsRequest = null;
+        } else {
+            window.speechSynthesis?.cancel();
+        }
         if (ttsPaused) { ttsSetIndicator('paused'); }
         else { ttsSetIndicator('off'); ttsMark(-1); ttsParaIdx = -1; }
     }
@@ -3126,8 +3233,12 @@
         return i;
     }
     function toggleTTS() {
-        if (!window.speechSynthesis) { openModal('Чтение вслух', 'Браузер не поддерживает голосовое чтение.'); return; }
         if (ttsActive) { ttsStop(true); return; }
+        ttsCloud = EDGE_TTS_VOICES.includes(ttsVoice);
+        if (!ttsCloud && !window.speechSynthesis) {
+            openModal('Чтение вслух', 'Браузер не поддерживает системную озвучку.');
+            return;
+        }
         let from = firstVisibleParagraphIndex();
         if (ttsPaused && ttsParaIdx >= 0 && ALL_PARAGRAPHS[ttsParaIdx]) {
             // продолжаем с того же абзаца, если читатель не уехал далеко от него
@@ -3138,6 +3249,7 @@
         ttsStart(from);
     }
     $('ttsBtn').addEventListener('click', toggleTTS);
+    $('ttsSettingsBtn').addEventListener('click', openTtsSettings);
     if (window.speechSynthesis) {
         window.speechSynthesis.getVoices();
         window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
