@@ -1813,7 +1813,7 @@
             // Ключ пересчитываем по тексту — так же его считает enterReader(),
             // иначе состояние книги легло бы под ключ, который никто не прочитает
             bookKey: bookFingerprint({ chapters: chaptersA }),
-            title: str(shelf.title) || filenameA.replace(/\.[^.]+$/, ''),
+            title: str(shelf.title) || filenameA.replace(/(?:\.(?:txt|fb2|epub|pdf|docx|html?|zip))+$|\.[^.]+$/i, ''),
             filenameA,
             formatA: str(shelf.formatA) || 'txt',
             chaptersA,
@@ -2101,7 +2101,7 @@
         if (!parsedA) return;
 
         READER.bookKey = bookFingerprint(parsedA);
-        READER.bookTitle = slots.A.file.name.replace(/\.(txt|fb2|epub|pdf|docx|html?|zip)$/i, '');
+        READER.bookTitle = slots.A.file.name.replace(/(\.(txt|fb2|epub|pdf|docx|html?|zip))+$/i, '');
         READER.hasOriginal = mode === 'link' && !!slots.B.parsed;
         READER.originalChapters = READER.hasOriginal ? slots.B.parsed.chapters : null;
 
@@ -2200,11 +2200,11 @@
 
     $('readBtn').addEventListener('click', () => enterReader('read'));
     $('linkBtn').addEventListener('click', () => enterReader('link'));
-    $('backBtn').addEventListener('click', () => {
+    function leaveReader() {
         clearTimeout(lastScrollTopSaveTimer);
         lastScrollTopSaveTimer = null;
         bookSave('lastScrollTop', Math.round(window.scrollY));
-        saveToShelf();
+        const saving = saveToShelf();
         ttsStop(false);
         document.getElementById('readerView').classList.remove('active');
         uploadPosition.replaceWith(uploadScreen);
@@ -2221,7 +2221,9 @@
         closeMaterialsPanel();
         closeTypePanel();
         closeAssistantPanel();
-    });
+        return saving;
+    }
+    $('backBtn').addEventListener('click', leaveReader);
     // На случай закрытия вкладки без нажатия "Назад"
     window.addEventListener('pagehide', () => {
         if ($('readerView').classList.contains('active')) {
@@ -4490,6 +4492,107 @@ ${numbered}
             openModal('Сравнение с оригиналом', `<div style="color:#ff6b6b;">❌ ${escapeHtml(err.message)}</div>`);
         }
     });
+
+    // A bearer token in the fragment opens a linked book from the bot.
+    let openingBook = false;
+    let openStatus;
+    function showOpenStatus(message, retry = false, manual = false) {
+        if (!openStatus) {
+            openStatus = document.createElement('aside');
+            openStatus.setAttribute('aria-live', 'polite');
+            openStatus.style.cssText = 'position:fixed;z-index:1000;bottom:1rem;left:1rem;right:1rem;padding:1rem;background:var(--bg);color:var(--text);border:1px solid currentColor;border-radius:12px';
+            document.body.append(openStatus);
+        }
+        openStatus.textContent = message;
+        openStatus.hidden = false;
+        if (retry) {
+            const button = document.createElement('button');
+            button.textContent = 'Повторить';
+            button.onclick = openFromHash;
+            openStatus.append(' ', button);
+        }
+        if (manual) {
+            const button = document.createElement('button');
+            button.textContent = 'Выбрать файл вручную';
+            button.onclick = () => {
+                if ($('readerView').classList.contains('active')) leaveReader();
+                openStatus.hidden = true;
+                $('fileA').click();
+            };
+            openStatus.append(' ', button);
+        }
+    }
+
+    function linkedFilename(response) {
+        const header = response.headers.get('Content-Disposition') || '';
+        let name = header.match(/(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1];
+        if (name) {
+            try { name = decodeURIComponent(name); } catch { name = ''; }
+        }
+        name = name || header.match(/(?:^|;)\s*filename="([^"]*)"/i)?.[1] || '';
+        const type = (response.headers.get('Content-Type') || '').split(';')[0].trim();
+        const suffix = {
+            'application/epub+zip': 'epub',
+            'application/x-fictionbook+xml': 'fb2',
+            'application/zip': 'fb2.zip',
+        }[type] || 'epub';
+        name = name.replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
+        const extension = name.match(/\.(fb2\.zip|epub|fb2)$/i)?.[1] || suffix;
+        const stem = name.replace(/\.(fb2\.zip|epub|fb2)$/i, '').slice(0, 120).trim();
+        return (stem || 'book') + '.' + extension;
+    }
+
+    async function openFromHash() {
+        const hash = location.hash;
+        const match = /^#open=([A-Za-z0-9_.-]{20,400})$/.exec(hash);
+        if (openingBook || !match) return;
+        openingBook = true;
+        showOpenStatus('Загружаю книгу из Библиотеки…');
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 60000);
+        const wake = setTimeout(() => showOpenStatus('Бот просыпается, подождите…'), 5000);
+        try {
+            const url = new URL('/api/link/book/' + match[1], LINK_RELAY_URL);
+            const response = await fetch(url, { cache: 'no-store', credentials: 'omit', signal: controller.signal });
+            if (!response.ok) {
+                const messages = {
+                    410: 'Ссылка устарела. Откройте книгу из Библиотеки в боте заново.',
+                    429: 'Слишком много запросов. Подождите минуту.',
+                    404: 'Книга удалена из Библиотеки или файл по ссылке недоступен.',
+                };
+                const payload = await response.json().catch(() => ({}));
+                if (location.hash === hash) showOpenStatus(messages[response.status] || payload.detail || 'Не удалось загрузить книгу.', response.status !== 410, true);
+                return;
+            }
+            const file = new File([await response.blob()], linkedFilename(response));
+            clearTimeout(wake);
+            if (location.hash !== hash) return;
+            if ($('readerView').classList.contains('active')) await leaveReader();
+            if (location.hash !== hash) return;
+            slots.B = { file: null, parsed: null, error: null };
+            renderSlot('B');
+            await handleFile('A', file);
+            if (location.hash !== hash) return;
+            if (!slots.A.parsed || slots.A.error) throw new Error(slots.A.error || 'Не удалось прочитать файл.');
+            enterReader('read');
+            history.replaceState(null, '', location.pathname + location.search);
+            openStatus.hidden = true;
+        } catch (error) {
+            if (location.hash === hash) {
+                const message = error.name === 'AbortError' ? 'Бот не ответил за минуту.' :
+                    error instanceof TypeError ? 'Нет сети.' : (error.message || 'Не удалось открыть книгу.');
+                showOpenStatus(message, true, true);
+            }
+        } finally {
+            clearTimeout(wake);
+            clearTimeout(timeout);
+            openingBook = false;
+            if (location.hash !== hash && location.hash.startsWith('#open=')) openFromHash();
+        }
+    }
+
+    window.addEventListener('hashchange', openFromHash);
+    openFromHash();
 
     // ============================================================
     // PWA: регистрация service worker

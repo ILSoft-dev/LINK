@@ -3,7 +3,7 @@
 // либо загружается пользователем заново; сервис-воркер отвечает только за то,
 // чтобы САМО приложение открывалось без сети.
 
-const CACHE_VERSION = 'link-shell-v22';
+const CACHE_VERSION = 'link-shell-v23';
 // Ядро: без него приложение не запустится — ставим «всё или ничего».
 const APP_CORE = [
     './',
@@ -89,6 +89,7 @@ async function handleNavigate(event) {
 
 self.addEventListener('fetch', (event) => {
     const req = event.request;
+    if (new URL(req.url).origin !== self.location.origin) return;
     if (req.method !== 'GET') return; // не трогаем POST к api.groq.com и т.п.
 
     // Сама страница: сеть в приоритете (чтобы видеть свежую версию онлайн), но
