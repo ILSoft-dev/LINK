@@ -1434,7 +1434,7 @@
 
     async function handleFile(slot, file) {
         const s = slots[slot];
-        s.file = file; s.parsed = null; s.error = null;
+        s.file = file; s.parsed = null; s.error = null; s.catalogId = null;
         renderSlot(slot);
         try {
             s.parsed = await parseFile(file);
@@ -1633,6 +1633,7 @@
             formatB: (READER.hasOriginal && slots.B.parsed) ? slots.B.parsed.format : null,
             chaptersB: (READER.hasOriginal && slots.B.parsed) ? slots.B.parsed.chapters : null,
             progressPercent,
+            catalogId: slots.A.catalogId || null,
             lastOpened: Date.now(),
         });
         renderShelf();
@@ -1697,7 +1698,8 @@
                 chapters: entry.chaptersA, format: entry.formatA, filename: entry.filenameA,
                 paragraphCount: entry.chaptersA.reduce((s, c) => s + c.paragraphs.length, 0)
             },
-            error: null
+            error: null,
+            catalogId: entry.catalogId || null
         };
         slots.B = entry.chaptersB ? {
             file: { name: entry.filenameB },
@@ -4535,10 +4537,11 @@ ${numbered}
             'application/epub+zip': 'epub',
             'application/x-fictionbook+xml': 'fb2',
             'application/zip': 'fb2.zip',
+            'text/plain': 'txt',
         }[type] || 'epub';
         name = name.replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
-        const extension = name.match(/\.(fb2\.zip|epub|fb2)$/i)?.[1] || suffix;
-        const stem = name.replace(/\.(fb2\.zip|epub|fb2)$/i, '').slice(0, 120).trim();
+        const extension = name.match(/\.(fb2\.zip|epub|fb2|txt)$/i)?.[1] || suffix;
+        const stem = name.replace(/\.(fb2\.zip|epub|fb2|txt)$/i, '').slice(0, 120).trim();
         return (stem || 'book') + '.' + extension;
     }
 
@@ -4564,7 +4567,23 @@ ${numbered}
                 if (location.hash === hash) showOpenStatus(messages[response.status] || payload.detail || 'Не удалось загрузить книгу.', response.status !== 410, true);
                 return;
             }
-            const file = new File([await response.blob()], linkedFilename(response));
+            const catalogId = response.headers.get('X-LINK-Book-ID');
+            const filename = linkedFilename(response);
+            const stableId = /^flibusta-[1-9]\d{0,11}-(epub|fb2|txt)$/.test(catalogId || '') ? catalogId : null;
+            if (stableId) {
+                const books = await shelfGetAll();
+                const existing = books.find(b => b.catalogId === stableId);
+                if (existing && location.hash === hash) {
+                    if (response.body) await response.body.cancel().catch(() => {});
+                    if ($('readerView').classList.contains('active')) await leaveReader();
+                    if (location.hash !== hash) return;
+                    openFromShelf(existing.bookKey, books);
+                    history.replaceState(null, '', location.pathname + location.search);
+                    openStatus.hidden = true;
+                    return;
+                }
+            }
+            const file = new File([await response.blob()], filename);
             clearTimeout(wake);
             if (location.hash !== hash) return;
             if ($('readerView').classList.contains('active')) await leaveReader();
@@ -4574,6 +4593,7 @@ ${numbered}
             await handleFile('A', file);
             if (location.hash !== hash) return;
             if (!slots.A.parsed || slots.A.error) throw new Error(slots.A.error || 'Не удалось прочитать файл.');
+            slots.A.catalogId = stableId;
             enterReader('read');
             history.replaceState(null, '', location.pathname + location.search);
             openStatus.hidden = true;
