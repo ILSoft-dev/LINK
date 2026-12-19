@@ -473,6 +473,11 @@
         box-shadow:var(--shadow);
     }
     .toc-panel.open{ transform:translateX(0); }
+    #chapterNav{display:flex; gap:1rem; margin-top:2rem; flex-wrap:wrap}
+    #chapterNav a{padding:.7rem 0; color:var(--accent); font:600 .9rem Inter,sans-serif}
+    #chapterNav [rel="next"]{margin-left:auto}
+    a.toc-item{color:inherit;text-decoration:none}
+    .toc-item[aria-current]{background:var(--bg);color:var(--accent)}
     .toc-item{
         display:flex; align-items:baseline; gap:.7rem;
         padding:.8rem 0; border-bottom:1px solid var(--border);
@@ -655,7 +660,7 @@
 
         <div class="tts-indicator" id="ttsIndicator">🔊 читаю…</div>
 
-        <main id="bookContent" class="book-content"><article id="bookArticle"></article></main>
+        <main id="bookContent" class="book-content"><article id="bookArticle"></article><nav id="chapterNav" aria-label="Переход между главами"></nav></main>
 
         <div class="bottom-panel" id="bottomPanel">
             <div class="controls">
@@ -1615,6 +1620,7 @@
         }
         try { await shelfEnforceLimit(); }
         catch (e) { console.warn('Не удалось применить лимит полки:', e && e.message); }
+        return true;
     }
 
     async function saveToShelf() {
@@ -1623,7 +1629,7 @@
         const progressPercent = ALL_PARAGRAPHS.length
             ? Math.max(0, Math.min(100, Math.round(((furthestIdx + 1) / ALL_PARAGRAPHS.length) * 100)))
             : 0;
-        await shelfPut({
+        const saved = await shelfPut({
             bookKey: READER.bookKey,
             title: READER.bookTitle,
             filenameA: slots.A.file.name,
@@ -1637,6 +1643,7 @@
             lastOpened: Date.now(),
         });
         renderShelf();
+        return saved;
     }
 
     function formatRelativeDate(ts) {
@@ -2066,18 +2073,113 @@
         renderShelf();
     });
 
+    const homeTitle = document.title;
+    let page = 0, startIndex = 0, endIndex = 0;
+    let chapters = [];
+    function chapterURL(index) {
+        const url = new URL(location.href);
+        url.hash = '';
+        url.searchParams.delete('paragraph');
+        if (index == null) {
+            url.searchParams.delete('book');
+            url.searchParams.delete('chapter');
+        } else {
+            url.searchParams.set('book', READER.bookKey);
+            url.searchParams.set('chapter', index + 1);
+        }
+        return url;
+    }
+    function chapterName(i) {
+        return chapters[i].title || (chapters.length === 1 ? READER.bookTitle : 'Часть ' + (i + 1));
+    }
     function renderBook(parsedA) {
+        chapters = parsedA.chapters;
+        buildChapterIndex();
+        const url = new URL(location.href);
+        const direct = url.searchParams.get('book') === READER.bookKey && !url.hash.startsWith('#open=');
+        const saved = parseInt(bookLoad('lastChapter'));
+        // В старых версиях высота прокрутки относилась ко всей книге.
+        const resume = Number.isInteger(saved) ? saved : chapterOfParagraph[READER.furthestParagraph];
+        const requested = direct ? Number(url.searchParams.get('chapter')) - 1 : resume;
+        page = Number.isInteger(requested) && chapters[requested] ? requested : 0;
+        startIndex = chapterFirstParagraph[page];
+        endIndex = startIndex + paragraphsPerChapter[page];
+        const title = chapterName(page);
+        document.title = [title, READER.bookTitle, 'LINK'].filter((v,i,a) => a.indexOf(v) === i).join(' — ');
         const container = $('bookArticle');
-        let html = '';
-        let idx = 0;
-        parsedA.chapters.forEach(ch => {
-            if (ch.title) html += `<h2 class="chapter-title">${escapeHtml(ch.title)}</h2>`;
-            ch.paragraphs.forEach(text => {
-                html += `<p id="p-${idx}">${escapeHtml(text)}</p>`;
-                idx++;
-            });
-        });
-        container.innerHTML = html;
+        container.innerHTML = '<h2 class="chapter-title">' + escapeHtml(title) + '</h2>';
+        for (let i = startIndex; i < endIndex; i++) {
+            const p = document.createElement('p');
+            p.id = 'p-' + i;
+            p.textContent = ALL_PARAGRAPHS[i].textContent;
+            container.append(p);
+            ALL_PARAGRAPHS[i] = p;
+        }
+        const nav = $('chapterNav');
+        nav.replaceChildren();
+        function link(index, rel, label) {
+            if (!chapters[index]) return;
+            const a = document.createElement('a');
+            a.href = chapterURL(index);
+            a.rel = rel;
+            a.textContent = label;
+            a.title = chapterName(index);
+            nav.append(a);
+        }
+        link(page - 1, 'prev', '← Предыдущая глава');
+        link(page + 1, 'next', 'Следующая глава →');
+        const state = direct ? history.state : null;
+        READER.lastScrollTop = state?.y ?? (saved === page ? parseInt(bookLoad('lastScrollTop')) || 0 : 0);
+        READER.target = direct ? url.searchParams.get('paragraph') : null;
+        if (!direct && !Number.isInteger(saved) && resume === page) {
+            READER.target = 'p-' + READER.furthestParagraph;
+        }
+        history.replaceState({y:READER.lastScrollTop}, '', chapterURL(page));
+    }
+    function rememberPosition(y) {
+        if (isRestoringScroll) return;
+        bookSave('lastChapter', page);
+        bookSave('lastScrollTop', y);
+        history.replaceState({y}, '', location.href);
+    }
+    // При отказе IndexedDB полная перезагрузка потеряла бы открытый файл.
+    let shelfReady;
+    async function navigateChapter(url) {
+        if (await shelfReady) {
+            location.assign(url);
+            return;
+        }
+        rememberPosition(Math.round(window.scrollY));
+        history.pushState(null, '', url);
+        reopenInMemory();
+    }
+    function reopenInMemory() {
+        ttsStop(false);
+        closeTOC();
+        enterReader(READER.hasOriginal ? 'link' : 'read');
+    }
+    window.addEventListener('popstate', () => {
+        const url = new URL(location.href);
+        if (isReaderActive() && !url.hash && url.searchParams.get('book') === READER.bookKey) reopenInMemory();
+    });
+    document.addEventListener('click', event => {
+        const a = event.target.closest('#chapterNav a, a.toc-item');
+        if (!a || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        closeTOC();
+        navigateChapter(a.href);
+    });
+
+    function paragraphTarget(id) {
+        const index = Number(id.slice(2));
+        const dest = chapterOfParagraph[index];
+        if (dest != null && dest !== page) {
+            const url = chapterURL(dest);
+            url.searchParams.set('paragraph', id);
+            navigateChapter(url);
+            return null;
+        }
+        return document.getElementById(id);
     }
 
     function escapeHtml(str) {
@@ -2113,11 +2215,8 @@
         READER.materials = JSON.parse(bookLoad('materials') || '[]');
         const storedFurthestPara = parseInt(bookLoad('furthestParagraph'));
         READER.furthestParagraph = Number.isFinite(storedFurthestPara) ? storedFurthestPara : -1;
-        READER.lastScrollTop = parseInt(bookLoad('lastScrollTop')) || 0;
-
+        if (openStatus) openStatus.hidden = true;
         renderBook(parsedA);
-        ALL_PARAGRAPHS = Array.from(document.querySelectorAll('#bookContent p[id^="p-"]'));
-        buildChapterIndex();
         renderBookmarks();
         syncMaterialsMarks();
         applyFontSize();
@@ -2126,7 +2225,7 @@
         $('selectionOriginalBtn').style.display = READER.hasOriginal ? 'flex' : 'none';
 
         // Убираем текст экрана загрузки из документа для браузерной озвучки.
-        uploadScreen.replaceWith(uploadPosition);
+        if (uploadScreen.isConnected) uploadScreen.replaceWith(uploadPosition);
         document.getElementById('readerView').classList.add('active');
 
         // Переносим кнопку темы в верхнюю панель читалки — иначе она,
@@ -2136,42 +2235,19 @@
         $('helpBtn').style.display = 'none';
 
         setPanelsHidden(false);
-        // Миграция/починка прогресса и запись на полку — только когда экран
-        // показан и раскладка устоялась (иначе offsetTop = 0, см. paragraphIndexAtY)
+        shelfReady = saveToShelf();
         restoreReaderScroll(READER.lastScrollTop, () => {
-            migrateLegacyProgress();
-            repairProgress();
-            saveToShelf();
+            if (READER.target) {
+                const target = document.getElementById(READER.target);
+                if (target && target.parentNode === $('bookArticle')) {
+                    scrollToParagraph(target);
+                    target.classList.add('search-highlight');
+                    setTimeout(() => target.classList.remove('search-highlight'), 1600);
+                }
+            }
+            rememberPosition(Math.round(window.scrollY));
+            updateProgress();
         });
-    }
-
-    // Одноразовая миграция: раньше самое дальнее место хранилось в пикселях
-    // (furthestScrollBottom) и «плыло» при смене шрифта/полей. Переводим в
-    // индекс абзаца по текущей раскладке и дальше пишем только его.
-    function migrateLegacyProgress() {
-        if (READER.furthestParagraph >= 0 || Number.isFinite(parseInt(bookLoad('furthestParagraph')))) return;
-        const legacyPx = parseInt(bookLoad('furthestScrollBottom')) || 0;
-        if (legacyPx <= 0) return;
-        const idx = paragraphIndexAtY(legacyPx);
-        READER.furthestParagraph = idx;
-        if (idx >= 0) bookSave('furthestParagraph', idx);
-    }
-
-    // Разовая починка: в первой версии миграции индекс считался на скрытом экране
-    // и у всех мигрированных книг становился «последним абзацем» (100%). Старый
-    // пиксельный furthestScrollBottom при этом остался в хранилище. Верхняя
-    // граница честного прогресса неизвестна, поэтому берём максимум из старого
-    // значения и текущей позиции чтения — ниже них прогресс быть не может.
-    function repairProgress() {
-        if (bookLoad('progressRepaired') === '1') return;
-        bookSave('progressRepaired', '1');
-        const legacyPx = parseInt(bookLoad('furthestScrollBottom')) || 0;
-        if (legacyPx <= 0 || READER.furthestParagraph < 0) return;
-        const floorIdx = paragraphIndexAtY(Math.max(legacyPx, READER.lastScrollTop + window.innerHeight));
-        if (floorIdx >= 0 && READER.furthestParagraph > floorIdx) {
-            READER.furthestParagraph = floorIdx;
-            bookSave('furthestParagraph', floorIdx);
-        }
     }
 
     function restoreReaderScroll(y, onSettled) {
@@ -2205,7 +2281,9 @@
     function leaveReader() {
         clearTimeout(lastScrollTopSaveTimer);
         lastScrollTopSaveTimer = null;
-        bookSave('lastScrollTop', Math.round(window.scrollY));
+        rememberPosition(Math.round(window.scrollY));
+        document.title = homeTitle;
+        if (!location.hash) history.replaceState(null, '', chapterURL(null));
         const saving = saveToShelf();
         ttsStop(false);
         document.getElementById('readerView').classList.remove('active');
@@ -2229,7 +2307,7 @@
     // На случай закрытия вкладки без нажатия "Назад"
     window.addEventListener('pagehide', () => {
         if ($('readerView').classList.contains('active')) {
-            bookSave('lastScrollTop', Math.round(window.scrollY));
+            rememberPosition(Math.round(window.scrollY));
             saveToShelf();
         }
     });
@@ -2241,7 +2319,7 @@
     // сразу, надёжнее debounce-таймера ниже.
     document.addEventListener('visibilitychange', () => {
         if (document.hidden && $('readerView').classList.contains('active')) {
-            bookSave('lastScrollTop', Math.round(window.scrollY));
+            rememberPosition(Math.round(window.scrollY));
             saveToShelf();
         }
     });
@@ -2279,18 +2357,11 @@
         clearTimeout(lastScrollTopSaveTimer);
         lastScrollTopSaveTimer = setTimeout(() => {
             if (!isReaderActive() || isRestoringScroll) return;
-            bookSave('lastScrollTop', Math.round(scrollTop));
+            rememberPosition(Math.round(scrollTop));
         }, 400);
     }
     function updateChapterIndicator(scrollTop) {
-        const chapters = document.querySelectorAll('.chapter-title');
-        const indicator = $('chapterIndicator');
-        if (!chapters.length) { indicator.textContent = READER.bookTitle; return; }
-        let current = READER.bookTitle;
-        for (const ch of chapters) {
-            if (ch.offsetTop - 120 <= scrollTop) current = ch.textContent.trim();
-        }
-        indicator.textContent = current;
+        $('chapterIndicator').textContent = chapterName(page);
     }
 
     // ===== Авто-скрытие верхней/нижней панели при скролле вниз =====
@@ -2375,24 +2446,21 @@
 
     function getVisibleParagraph() {
         let best = null, bestDist = Infinity;
-        for (const p of ALL_PARAGRAPHS) {
+        for (const p of $('bookArticle').querySelectorAll('p')) {
             const rect = p.getBoundingClientRect();
             if (rect.top < window.innerHeight / 2 && rect.bottom > 0) {
                 const dist = Math.abs(rect.top - window.innerHeight / 2);
                 if (dist < bestDist) { bestDist = dist; best = p; }
             }
         }
-        return best || ALL_PARAGRAPHS[0];
+        return best || ALL_PARAGRAPHS[startIndex];
     }
     function getChapterForId(id) {
-        const p = document.getElementById(id);
-        if (!p) return READER.bookTitle;
-        let el = p.previousElementSibling;
-        while (el && !el.classList.contains('chapter-title')) el = el.previousElementSibling;
-        return el ? el.textContent.trim() : READER.bookTitle;
+        const c = chapterOfParagraph[Number(id.slice(2))];
+        return c == null ? READER.bookTitle : chapterName(c);
     }
     function getTextPreview(id) {
-        const p = document.getElementById(id);
+        const p = ALL_PARAGRAPHS[Number(id.slice(2))];
         return p ? p.textContent.trim().slice(0, 80) + '…' : '';
     }
 
@@ -2433,7 +2501,7 @@
         `).join('');
         list.querySelectorAll('.info').forEach(elm => {
             elm.addEventListener('click', () => {
-                const target = document.getElementById(elm.dataset.id);
+                const target = paragraphTarget(elm.dataset.id);
                 if (target) { scrollToParagraph(target); closeBookmarksPanel(); }
             });
         });
@@ -2676,7 +2744,7 @@
         list.querySelectorAll('.materials-item').forEach(elm => {
             elm.addEventListener('click', () => {
                 const id = elm.dataset.id;
-                const target = document.getElementById(id);
+                const target = paragraphTarget(id);
                 closeMaterialsPanel();
                 if (target) scrollToParagraph(target);
                 openMaterialCard(id);   // если абзаца уже нет (target=null) — карточка всё равно открывается, просто без прокрутки
@@ -2735,30 +2803,24 @@
     // ============================================================
     // ОГЛАВЛЕНИЕ
     // ============================================================
-    // Разметка книги неизменна, пока она открыта, поэтому индекс «абзац → глава»
-    // строим один раз при входе в читалку. Глава c — абзацы после c-го
-    // .chapter-title (как пункт c в оглавлении); абзацы до первого заголовка
-    // ни к одному пункту не относятся (-1). Абзацы главы идут подряд, поэтому
-    // хватает начала и длины — прочитанное считается без прохода по книге.
-    let chapterOfParagraph = [];     // [i] → номер главы абзаца i или -1
+    // Сквозные номера абзацев сохраняются и для разделов без заголовка.
+    let chapterOfParagraph = [];
     let paragraphsPerChapter = [];   // [c] → сколько абзацев в главе c
     let chapterFirstParagraph = [];  // [c] → индекс первого абзаца главы c в ALL_PARAGRAPHS
     function buildChapterIndex() {
-        chapterOfParagraph = new Array(ALL_PARAGRAPHS.length);
-        paragraphsPerChapter = [];
+        ALL_PARAGRAPHS = [];
+        chapterOfParagraph = [];
         chapterFirstParagraph = [];
-        let c = -1, i = 0;
-        for (const el of $('bookContent').children) {
-            if (el.classList.contains('chapter-title')) {
-                c++;
-                paragraphsPerChapter[c] = 0;
-                chapterFirstParagraph[c] = i;
-            } else if (el === ALL_PARAGRAPHS[i]) {
-                chapterOfParagraph[i] = c;
-                if (c >= 0) paragraphsPerChapter[c]++;
-                i++;
+        paragraphsPerChapter = [];
+        chapters.forEach((ch, i) => {
+            chapterFirstParagraph.push(ALL_PARAGRAPHS.length);
+            paragraphsPerChapter.push(ch.paragraphs.length);
+            for (const textContent of ch.paragraphs) {
+                chapterOfParagraph.push(i);
+                // Для поиска и пересказа остальных глав достаточно текста.
+                ALL_PARAGRAPHS.push({textContent});
             }
-        }
+        });
     }
     // ✓ — глава дочитана, N% — начата, ○ — не начата (по самому дальнему
     // когда-либо прочитанному абзацу, как прогресс на полке)
@@ -2774,25 +2836,17 @@
     }
     function renderTOC() {
         const list = $('tocList');
-        const chapters = document.querySelectorAll('.chapter-title');
-        if (!chapters.length) { list.innerHTML = '<div class="empty-msg">Глав не найдено</div>'; return; }
         const furthestIdx = getFurthestParagraphIndex();
         list.innerHTML = Array.from(chapters).map((ch, i) => {
             const status = chapterStatus(i, furthestIdx);
             return `
-            <div class="toc-item" data-index="${i}">
+            <a class="toc-item" href="${escapeAttr(chapterURL(i))}" ${i === page ? 'aria-current="page"' : ''}>
                 <span class="num">${i + 1}</span>
-                <span class="title">${escapeHtml(ch.textContent.trim() || ('Часть ' + (i + 1)))}</span>
+                <span class="title">${escapeHtml(chapterName(i))}</span>
                 <span class="status${status === '✓' ? ' done' : ''}">${status}</span>
-            </div>
+            </a>
         `;
         }).join('');
-        list.querySelectorAll('.toc-item').forEach((item, i) => {
-            item.addEventListener('click', () => {
-                chapters[i].scrollIntoView({ behavior: 'smooth', block: 'start' });
-                closeTOC();
-            });
-        });
     }
     function openTOC() { closeMaterialsPanel(); renderTOC(); $('tocPanel').classList.add('open'); $('tocOverlay').classList.add('open'); }
     function closeTOC() { $('tocPanel').classList.remove('open'); $('tocOverlay').classList.remove('open'); }
@@ -2881,7 +2935,7 @@
     function goToSearchResult(r) {
         closeSearch();
         if (r.paragraphId) {
-            const el = document.getElementById(r.paragraphId);
+            const el = paragraphTarget(r.paragraphId);
             if (!el) return;
             scrollToParagraph(el);
             el.classList.add('search-highlight');
@@ -3156,8 +3210,8 @@
 
     function nextReadableTtsParagraph(after) {
         let index = after + 1;
-        while (index < ALL_PARAGRAPHS.length && !hasReadableText(ALL_PARAGRAPHS[index])) index++;
-        return index;
+        while (index < endIndex && !hasReadableText(ALL_PARAGRAPHS[index])) index++;
+        return index < endIndex ? index : ALL_PARAGRAPHS.length;
     }
 
     function ttsTextChunks(paragraph) {
@@ -3281,7 +3335,7 @@
     // Пропускаем абзацы, целиком ушедшие за верхнюю панель.
     function firstVisibleParagraphIndex() {
         const top = Math.max(0, $('readerTopbar').getBoundingClientRect().bottom);
-        let lo = 0, hi = ALL_PARAGRAPHS.length;
+        let lo = startIndex, hi = endIndex;
         while (lo < hi) {
             const mid = (lo + hi) >> 1;
             if (ALL_PARAGRAPHS[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
@@ -3359,9 +3413,9 @@
     function paragraphIndexAtY(y) {
         // Пока экран читалки скрыт (display:none), offsetTop у всех абзацев = 0 —
         // тогда «последний абзац выше линии» ошибочно оказался бы последним в книге.
-        if (ALL_PARAGRAPHS.length > 1 && ALL_PARAGRAPHS[ALL_PARAGRAPHS.length - 1].offsetTop === 0) return -1;
+        if (endIndex > startIndex && ALL_PARAGRAPHS[endIndex - 1].offsetTop === 0) return -1;
         // последний абзац, чей верх выше линии y; offsetTop растёт монотонно — бинарный поиск
-        let lo = 0, hi = ALL_PARAGRAPHS.length - 1, res = -1;
+        let lo = startIndex, hi = endIndex - 1, res = startIndex - 1;
         while (lo <= hi) {
             const mid = (lo + hi) >> 1;
             if (ALL_PARAGRAPHS[mid].offsetTop < y) { res = mid; lo = mid + 1; } else hi = mid - 1;
@@ -3408,8 +3462,8 @@
     // пересказывать страницу, которая всё ещё перед глазами.
     function getAboveScreenIndex() {
         const top = window.scrollY;
-        let idx = -1;
-        for (let i = 0; i < ALL_PARAGRAPHS.length; i++) {
+        let idx = startIndex - 1;
+        for (let i = startIndex; i < endIndex; i++) {
             const el = ALL_PARAGRAPHS[i];
             if (el.offsetTop + el.offsetHeight <= top + 4) idx = i;
             else break;
@@ -4010,8 +4064,7 @@ ${langLine}
         return take(0, 1500) + '\n…\n' + take(Math.floor(n * 0.5), 1200);
     }
     async function detectBookType() {
-        const titles = Array.from(document.querySelectorAll('#bookContent .chapter-title'))
-            .slice(0, 15).map(e => e.textContent.trim()).filter(Boolean).join('; ');
+        const titles = chapters.slice(0, 15).map(ch => ch.title).filter(Boolean).join('; ');
         const prompt = `Определи тип книги по названию, заголовкам глав и двум отрывкам.
 
 Название: ${READER.bookTitle || '—'}
@@ -4250,14 +4303,7 @@ ${selected}
     // разные и локального совпадения нет. Ответ модели принимаем лишь
     // когда цитата реально находится в оригинале — иначе это «ерунда».
     function getChapterIndexForParagraph(p) {
-        if (!p) return 0;
-        let idx = 0;
-        let el = p.previousElementSibling;
-        while (el) {
-            if (el.classList && el.classList.contains('chapter-title')) idx++;
-            el = el.previousElementSibling;
-        }
-        return idx;
+        return page;
     }
     function getOriginalChaptersScope(chapterIdx) {
         const chapters = READER.originalChapters || [];
@@ -4612,7 +4658,15 @@ ${numbered}
     }
 
     window.addEventListener('hashchange', openFromHash);
-    openFromHash();
+    history.scrollRestoration = 'manual';
+    const requestedBook = new URL(location.href).searchParams.get('book');
+    if (requestedBook && !location.hash) {
+        shelfGetAll().then(books => {
+            if (isReaderActive() || location.hash) return;
+            if (books.some(b => b.bookKey === requestedBook)) openFromShelf(requestedBook, books);
+            else showOpenStatus('Книги нет на полке этого браузера. Загрузите её, чтобы открыть главу.', false, true);
+        });
+    } else openFromHash();
 
     // ============================================================
     // PWA: регистрация service worker
