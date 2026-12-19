@@ -127,6 +127,9 @@
     /* ============================================================
        ЭКРАН ЗАГРУЗКИ
        ============================================================ */
+    body.opening-book #uploadScreen,
+    body.opening-book #themeToggle,
+    body.opening-book #helpBtn{display:none}
     #uploadScreen{
         display:flex; flex-direction:column; align-items:center;
         padding:2.5rem 1.25rem 2rem; min-height:100vh; min-height:100dvh;
@@ -472,6 +475,8 @@
         transform:translateX(-100%); transition:transform .3s ease, var(--theme-ease);
         box-shadow:var(--shadow);
     }
+    #tocPanel{display:flex;flex-direction:column;overflow:hidden}
+    #tocList{overflow-y:auto;overscroll-behavior:contain}
     .toc-panel.open{ transform:translateX(0); }
     #chapterNav{display:flex; gap:1rem; margin-top:2rem; flex-wrap:wrap}
     #chapterNav a{padding:.7rem 0; color:var(--accent); font:600 .9rem Inter,sans-serif}
@@ -573,6 +578,12 @@
 </style>
 </head>
 <body>
+<script>
+    // До первого кадра скрываем стартовый экран, пока книга читается из IndexedDB.
+    if (!location.hash && new URLSearchParams(location.search).get('book')) {
+        document.body.classList.add('opening-book');
+    }
+</script>
 
     <button id="themeToggle" class="round-btn" title="Переключить тему">
         <svg class="icon-svg" id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
@@ -2848,7 +2859,18 @@
         `;
         }).join('');
     }
-    function openTOC() { closeMaterialsPanel(); renderTOC(); $('tocPanel').classList.add('open'); $('tocOverlay').classList.add('open'); }
+    function openTOC() {
+        closeMaterialsPanel();
+        renderTOC();
+        $('tocPanel').classList.add('open');
+        $('tocOverlay').classList.add('open');
+        const list = $('tocList');
+        const current = list.querySelector('[aria-current="page"]');
+        if (current) {
+            const offset = current.getBoundingClientRect().top - list.getBoundingClientRect().top;
+            list.scrollTop += offset - (list.clientHeight - current.offsetHeight) / 2;
+        }
+    }
     function closeTOC() { $('tocPanel').classList.remove('open'); $('tocOverlay').classList.remove('open'); }
     $('tocToggle').addEventListener('click', openTOC);
     $('tocClose').addEventListener('click', closeTOC);
@@ -4665,7 +4687,7 @@ ${numbered}
             if (isReaderActive() || location.hash) return;
             if (books.some(b => b.bookKey === requestedBook)) openFromShelf(requestedBook, books);
             else showOpenStatus('Книги нет на полке этого браузера. Загрузите её, чтобы открыть главу.', false, true);
-        });
+        }).finally(() => document.body.classList.remove('opening-book'));
     } else openFromHash();
 
     // ============================================================
