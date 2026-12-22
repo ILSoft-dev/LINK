@@ -225,13 +225,6 @@
         letter-spacing:.04em; text-transform:uppercase; color:var(--text-soft);
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center;
     }
-    .progress-track{
-        position:fixed; top:59px; left:0; right:0; height:2px; background-color:var(--border); z-index:89;
-        transition:transform .25s ease, background-color .4s ease;
-    }
-    .progress-track.hidden{ transform:translateY(-59px); }
-    .progress-fill{ height:100%; width:0%; background-color:var(--accent); transition:width .1s, background-color .4s ease; }
-
     .book-content{
         max-width:640px; margin:0 auto;
         padding:5.2rem 1.3rem 6.5rem;
@@ -276,34 +269,6 @@
     button.ctrl-label{ background:none; border:0; padding:.15rem 0; cursor:pointer; }
     .ctrl-label{ font-family:'Inter',sans-serif; font-size:.62rem; color:var(--text-soft); }
     .icon-svg{ width:18px; height:18px; display:block; }
-
-    /* Две плавающие кнопки ▲▼ — появляются, когда панели скрыты при чтении,
-       на границе средней и нижней трети экрана (т.е. на высоте 1/3 viewport
-       считая от низа) — так они оказываются под большим пальцем при чтении
-       одной рукой, а не в углу у самого низа.
-       --nav-btn-gap — расстояние между самими стрелками. */
-    :root{ --nav-btn-gap: 2rem; --nav-btn-size: 42px; --scroll-btn-boundary: calc(100vh / 3); }
-    .floating-nav-btn{
-        position:fixed; right:1rem; z-index:101; box-shadow:var(--shadow);
-        opacity:0; transform:scale(.8); pointer-events:none;
-        transition:opacity .2s, transform .2s;
-    }
-    .floating-nav-btn.show{ opacity:1; transform:scale(1); pointer-events:auto; }
-    #scrollDownBtn{ bottom:230px; bottom:var(--scroll-btn-boundary); }
-    #scrollUpBtn{ bottom:282px; bottom:calc(var(--scroll-btn-boundary) + var(--nav-btn-size) + var(--nav-btn-gap)); }
-
-    /* ☰→⤒ теперь тумблер «показать/скрыть панели», не только «показать» —
-       поэтому видна всегда, а не вместе с ▲▼. Координаты не зависят от
-       того, раскрыта нижняя панель или скрыта. 76px — запасное значение
-       (та же оценка высоты нижней панели, что и у .selection-toolbar) на
-       случай, пока JS ещё не отмерил точный отступ; positionPanelRestoreBtn()
-       тут же подставляет inline bottom — расстояние от кнопки до верхней
-       линии bottomPanel равно отступу от этой же линии до иконок внутри
-       панели (тот же зазор снаружи, что и внутри). */
-    #panelRestoreBtn{
-        position:fixed; right:1rem; z-index:101; box-shadow:var(--shadow);
-        bottom:85px; bottom:calc(85px + env(safe-area-inset-bottom));
-    }
 
     .tts-indicator{
         position:fixed; top:70px; right:1rem; z-index:95;
@@ -575,12 +540,77 @@
         .card{ padding:1.3rem; }
         .book-content{ padding-left:1.6rem; padding-right:1rem; }
     }
+    body:has(#shelfPanel.open) :is(#helpBtn,#themeToggle){visibility:hidden}
+    #shelfPanel{height:100dvh;max-height:100dvh;background:var(--bg);border:0;overscroll-behavior:contain;padding-top:max(18px,env(safe-area-inset-top))}
+    #shelfPanel>*{max-width:960px;margin-inline:auto}
+    #shelfPanel :is(input,select,button){font:inherit;color:inherit;cursor:pointer}
+    #shelfPanel .tools{display:flex;gap:8px;flex-wrap:wrap;margin-block:12px 24px;font:14px Inter,sans-serif}
+    #shelfPanel .tools>*{padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);min-width:0}
+    #shelfPanel .tools input{flex:1 1 110px;cursor:text}
+    #shelfPanel #addBook{background:var(--accent);color:var(--bg);border:none;border-radius:24px;padding:10px 16px;font:600 14px Inter,sans-serif}
+    #shelfList{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 6%;padding:10px 4px 28px}
+    @media(min-width:540px){#shelfList{grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:32px}}
+    #shelfList .empty-msg{grid-column:1/-1}
+    #shelfList .shelf-item{display:block;padding:0;border:0;background:none;min-width:0;margin:0}
+    #shelfList button{background:none;border:0;padding:0}
+    #shelfList .open-volume{width:100%;text-align:left}
+    .volume{display:block;position:relative;aspect-ratio:2/3;margin-bottom:12px}
+    .jacket{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;border-radius:3px 6px 6px 3px;color:#fff8df;box-shadow:0 2px 0 #dfd7c8,0 3px 0 #574836,1px 5px 6px #26190f44,3px 10px 16px #26190f22;background:linear-gradient(145deg,#ffffff18,transparent 55%,#0003),var(--ink)}
+    .jacket:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0004,transparent 3%,#fff2 5%,#0003 7%,transparent 10%);box-shadow:inset 0 0 0 1px #ffffff20}
+    .jacket img{width:100%;height:100%;object-fit:fill}
+    .jacket strong{margin:19% 9% 0 14%;font:600 clamp(12px,3.5vw,18px)/1.18 Lora,serif;overflow:hidden;overflow-wrap:anywhere}
+    .jacket small{margin:10% 14%;border-top:1px solid #fff7;padding-top:6%;font:10px Inter;letter-spacing:1px}
+    .paired .jacket:first-child{transform:translate(6%,-3%) rotate(4deg)}
+    .paired .jacket{right:9%;top:5%}
+    #shelfList .caption{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font:500 13px/1.4 Inter,sans-serif}
+    .book-actions{display:flex;align-items:center;justify-content:space-between;color:var(--text-soft);font:12px Inter,sans-serif}
+    #shelfList .book-actions button{font-size:19px;min-height:36px;min-width:30px;color:var(--accent)}
+    .plain,#shelfPanel #shelfMenu{background:none;border:0;color:var(--text);font:24px Inter,sans-serif;cursor:pointer;min-width:36px;height:40px;padding:0}
+    #shelfPanel #shelfMenu{font-size:20px}
+    #readerTopbar{gap:4px;padding:8px}
+    #readerTopbar .chapter-indicator{text-align:left;padding-left:6px;font:500 15px Inter,sans-serif;letter-spacing:0;text-transform:none;color:var(--text)}
+    #readingStatus:not([hidden]),.seek{display:flex;align-items:center;justify-content:space-between;gap:10px;font:12px Inter,sans-serif;font-variant-numeric:tabular-nums;color:var(--text-soft)}
+    #readingStatus{position:fixed;bottom:0;inset-inline:0;background:var(--bg);padding:6px 16px calc(6px + env(safe-area-inset-bottom));z-index:80}
+    #readingChapter{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #readingClock{white-space:nowrap}
+    #readingPercent{color:var(--accent)}
+    .seek{max-width:650px;margin:auto}
+    .seek button:disabled{opacity:.28}
+    .seek input{flex:1;min-width:0;accent-color:var(--accent);height:32px}
+    #seekPercent{min-width:36px;text-align:right}
+    #bottomPanel{padding-top:0}
+    #readerTools{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(49px,1fr);justify-content:start;gap:6px 0;max-width:650px;margin:auto}
+    #readerTools.double{grid-template-rows:repeat(2,auto);grid-auto-flow:row;grid-template-columns:repeat(var(--columns),minmax(49px,1fr))}
+    #readerTools .ctrl-wrap[hidden]{display:none}
+    #readerTools .round-btn:not(.active),#readerTopbar .round-btn{background:none;border:0}
+    #readerTools .ctrl-wrap{gap:0}
+    #readerTools .ctrl-label{white-space:nowrap}
+    #readerTools .icon-svg{width:21px;height:21px}
+    #linkMenu{position:fixed;margin:auto;width:min(92vw,410px);max-height:88dvh;background:var(--bg);color:var(--text);border:0;border-radius:20px;padding:0 18px 20px;font:15px/1.5 Inter,sans-serif;overscroll-behavior:contain}
+    #linkMenu.drawer{margin:0 auto 0 0;width:min(84vw,340px);height:100dvh;max-height:100dvh;border-radius:0}
+    #linkMenu::backdrop{background:#120e0a77}
+    body:has(#linkMenu[open]){overflow:hidden}
+    #linkMenu header,#menuBody .row{display:flex;align-items:center;gap:8px;justify-content:space-between;border-bottom:1px solid var(--border);padding:6px 0}
+    #linkMenu header{position:sticky;top:0;background:var(--bg);z-index:2;font:600 20px Lora,serif;color:var(--accent);padding:12px 0}
+    #menuBody button,#menuBody select{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left;padding:10px 6px;min-height:42px}
+    #menuBody a.item{color:var(--accent);text-decoration:none;box-sizing:border-box}
+    #menuBody a.item:hover{background:var(--bg-soft)}
+    #menuBody .item{display:block;width:100%;padding:14px 8px;border-bottom:1px solid var(--border)}
+    #menuBody button:hover,#menuBody .row.moving{background:var(--bg-soft)}
+    #menuBody .row label{flex:1}
+    #menuBody input{accent-color:var(--accent);width:18px;height:18px;vertical-align:middle;margin-right:8px}
+    #menuBody .handle{touch-action:none;cursor:grab;padding:8px;user-select:none}
+    #menuBody .zones{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:14px 0}
+    #menuBody select{min-width:0;width:100%;font-size:13px;border-radius:8px;background:var(--bg-soft);padding:12px 2px}
+    #menuBody .save{background:var(--accent);color:var(--bg);border-radius:24px;padding:10px 18px}
+    #menuBody p{font-size:14px;color:var(--text-soft);margin:16px 0}
+    @media(max-width:370px){#shelfPanel #addBook{padding:9px;font-size:12px}#shelfPanel .panel-header{font-size:15px}}
 </style>
 </head>
 <body>
 <script>
     // До первого кадра скрываем стартовый экран, пока книга читается из IndexedDB.
-    if (!location.hash && new URLSearchParams(location.search).get('book')) {
+    if (!location.hash) {
         document.body.classList.add('opening-book');
     }
 </script>
@@ -651,9 +681,9 @@
          ============================================================ -->
     <div id="readerView">
         <div class="reader-topbar" id="readerTopbar">
-            <button id="backBtn" class="round-btn" title="К загрузке">←</button>
+            <button id="backBtn" class="round-btn" title="На полку">←</button>
             <div class="chapter-indicator" id="chapterIndicator"></div>
-            <button id="tocToggle" class="round-btn" title="Оглавление">☰</button>
+            <button id="readMenu" class="plain" aria-label="Меню чтения">⋮</button><button id="tocToggle" class="round-btn" title="Оглавление">☰</button>
             <button id="materialsToggle" class="round-btn" title="Материалы по книге" style="display:none;">
                 <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9.5 8h5"/><path d="M9.5 12H16"/><path d="M9.5 16H14"/></svg>
             </button>
@@ -661,20 +691,19 @@
                 <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             </button>
         </div>
-        <div class="progress-track" id="progressTrack"><div class="progress-fill" id="progressBar"></div></div>
-
-        <button id="panelRestoreBtn" class="round-btn" title="Скрыть/показать панели">
-            <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/><path d="m9 10 3-3 3 3"/></svg>
-        </button>
-        <button id="scrollUpBtn" class="round-btn floating-nav-btn" title="Пролистать вверх">▲</button>
-        <button id="scrollDownBtn" class="round-btn floating-nav-btn" title="Пролистать вниз">▼</button>
-
         <div class="tts-indicator" id="ttsIndicator">🔊 читаю…</div>
 
         <main id="bookContent" class="book-content"><article id="bookArticle"></article><nav id="chapterNav" aria-label="Переход между главами"></nav></main>
 
+        <footer id="readingStatus"><span id="readingClock"></span><span id="readingChapter"></span><span id="readingPercent"></span></footer>
         <div class="bottom-panel" id="bottomPanel">
-            <div class="controls">
+            <div class="seek">
+                <button class="plain" id="prevChapter" aria-label="Предыдущая глава">‹</button>
+                <input id="chapterSeek" type="range" min="0" max="1000" value="0" aria-label="Позиция в главе">
+                <output id="seekPercent"></output>
+                <button class="plain" id="nextChapter" aria-label="Следующая глава">›</button>
+            </div>
+            <div class="controls" id="readerTools">
                 <div class="ctrl-wrap">
                     <button id="typeToggle" class="round-btn" title="Оформление">
                         <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></svg>
@@ -709,10 +738,19 @@
         </div>
     </div>
 
+    <dialog id="linkMenu" aria-labelledby="menuTitle">
+        <header><strong id="menuTitle">LINK</strong><button class="plain" id="dismissMenu" aria-label="Закрыть">×</button></header>
+        <div id="menuBody"></div>
+    </dialog>
     <!-- ПАНЕЛЬ ЗАКЛАДОК -->
         <div class="sheet-overlay" id="sheetOverlay"></div>
     <div class="bookmarks-panel" id="shelfPanel">
-        <div class="panel-header"><span>📚 Моя полка</span><button class="close-btn" id="shelfClose">✕</button></div>
+        <div class="panel-header"><button class="plain" id="shelfMenu" aria-label="Меню библиотеки">☰</button><span>Моя полка</span><button id="addBook">＋ Добавить</button><button class="close-btn" id="shelfClose">✕</button></div>
+        <div class="tools">
+            <input type="search" id="findBook" placeholder="Поиск по полке" aria-label="Поиск по полке">
+            <select id="orderBooks" aria-label="Порядок книг"><option value="recent">Недавние</option><option value="name">По названию</option><option value="author">По автору</option><option value="series">По серии</option><option value="fav">Избранное</option></select>
+        </div>
+        <div id="shelfList"></div>
         <div class="shelf-actions">
             <button class="shelf-action-btn" id="shelfExportBtn" title="Сохранить всю полку в .json-файл">⬇ Экспорт</button>
             <button class="shelf-action-btn" id="shelfShareBtn" title="Отправить файл полки в другое приложение" style="display:none">↗ Поделиться</button>
@@ -720,7 +758,7 @@
             <input type="file" id="shelfImportInput" accept=".json,application/json" style="display:none">
         </div>
         <div class="shelf-io-status" id="shelfIoStatus" style="display:none"></div>
-        <div id="shelfList"><div class="empty-msg">Пока нет сохранённых книг</div></div>
+
     </div>
 
     <div class="bookmarks-panel" id="bookmarksPanel">
@@ -999,11 +1037,35 @@
         return chapters;
     }
 
-    function parseFB2(xmlText) {
+    function validCover(value) {
+        return typeof value === 'string' && value.length < 400000 && /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(value) ? value : null;
+    }
+
+    async function thumbnail(bytes) {
+        const image = await createImageBitmap(new Blob([bytes]), {resizeWidth:300,resizeHeight:450});
+        const canvas = document.createElement('canvas');
+        canvas.width = 300;
+        canvas.height = 450;
+        canvas.getContext('2d').drawImage(image,0,0);
+        image.close();
+        return canvas.toDataURL('image/jpeg',0.84);
+    }
+
+    async function parseFB2(xmlText, meta) {
         const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
         if (doc.querySelector('parsererror')) throw new Error('Не удалось разобрать файл как FB2 (некорректный XML).');
         // FictionBook почти всегда с xmlns — CSS-селекторы в XML тогда
         // не находят <body>. Ищем по localName, без привязки к префиксу.
+        const info = firstByLocalName(doc,'title-info');
+        const author = firstByLocalName(info,'author');
+        meta.author = ['first-name','last-name'].map(n => firstByLocalName(author,n)?.textContent).filter(Boolean).join(' ');
+        meta.series = firstByLocalName(info,'sequence')?.getAttribute('name');
+        try {
+            const image = firstByLocalName(firstByLocalName(info,'coverpage'),'image');
+            const ref = Array.from(image?.attributes || []).find(a => a.localName === 'href')?.value;
+            const data = ref?.startsWith('#') && doc.getElementById(ref.slice(1))?.textContent;
+            if (data && data.length < 12000000) meta.cover = await thumbnail(Uint8Array.from(atob(data), c=>c.charCodeAt(0)));
+        } catch {} // Повреждённая обложка не мешает чтению.
         const fb = firstByLocalName(doc, 'fictionbook') || doc.documentElement;
         let body = null;
         if (fb && fb.children) {
@@ -1048,7 +1110,7 @@
     // Приоритет при нескольких найденных типах — более структурированные
     // форматы вперёд; среди файлов одного типа — берём самый крупный (чтобы
     // не подхватить случайный readme.txt вместо самой книги).
-    async function parseZIPContainer(arrayBuffer) {
+    async function parseZIPContainer(arrayBuffer, meta) {
         const zip = await JSZip.loadAsync(arrayBuffer);
         const allFiles = Object.values(zip.files)
             .filter(f => !f.dir && !f.name.startsWith('__MACOSX/') && !f.name.split('/').pop().startsWith('.'));
@@ -1070,17 +1132,17 @@
 
         let chapters, format;
         if (chosenExt === 'fb2') {
-            format = 'fb2'; chapters = parseFB2(decodeBytes(bestBytes));
+            format = 'fb2'; chapters = await parseFB2(decodeBytes(bestBytes), meta);
         } else if (chosenExt === 'txt') {
             format = 'txt'; chapters = parseTXT(decodeBytes(bestBytes));
         } else if (chosenExt === 'html' || chosenExt === 'htm') {
             format = 'html'; chapters = parseHTMLDoc(decodeBytes(bestBytes));
         } else if (chosenExt === 'epub') {
-            format = 'epub'; chapters = await parseEPUB(buf);
+            format = 'epub'; chapters = await parseEPUB(buf, meta);
         } else if (chosenExt === 'docx') {
             format = 'docx'; chapters = await parseDOCX(buf);
         } else { // pdf
-            format = 'pdf'; chapters = await parsePDF(buf);
+            format = 'pdf'; chapters = await parsePDF(buf, meta);
         }
 
         return { chapters, format };
@@ -1092,7 +1154,7 @@
     // логику разбиения на главы (как для .txt) — просто идём по spine файл за
     // файлом в заданном порядке, и каждый файл естественно становится "главой"
     // (заголовок берём из первого h1/h2/h3 внутри файла, если он есть).
-    async function parseEPUB(arrayBuffer) {
+    async function parseEPUB(arrayBuffer, meta) {
         const zip = await JSZip.loadAsync(arrayBuffer);
 
         const containerFile = zip.file('META-INF/container.xml');
@@ -1113,6 +1175,16 @@
             manifest[item.getAttribute('id')] = item.getAttribute('href');
         });
 
+        meta.author = firstByLocalName(opfDoc,'creator')?.textContent;
+        meta.series = opfDoc.querySelector('meta[name="calibre:series"]')?.getAttribute('content')
+            || opfDoc.querySelector('meta[property="belongs-to-collection"]')?.textContent;
+        try {
+            const id = opfDoc.querySelector('meta[name="cover"]')?.getAttribute('content');
+            const href = opfDoc.querySelector('item[properties~="cover-image"]')?.getAttribute('href')
+                || manifest[id] || Object.values(manifest).find(path=>/cover.*\.(jpe?g|png|webp)$/i.test(path));
+            const file = href && zip.file(resolvePath(decodeURIComponent(href)));
+            if (file) meta.cover = await thumbnail(await file.async('uint8array'));
+        } catch {}
         const spineIds = [...opfDoc.querySelectorAll('spine > itemref')].map(el => el.getAttribute('idref'));
         if (!spineIds.length) throw new Error('В content.opf не найден <spine> — порядок глав неизвестен.');
 
@@ -1198,10 +1270,20 @@
         return pdfjsLoadPromise;
     }
 
-    async function parsePDF(arrayBuffer) {
+    async function parsePDF(arrayBuffer, meta) {
         const pdfjsLib = await loadPdfJs();
         const doc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
 
+        try {
+            const page = await doc.getPage(1);
+            const size = page.getViewport({scale:1});
+            const viewport = page.getViewport({scale:450/Math.max(size.width,size.height)});
+            const canvas = document.createElement('canvas');
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+            await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+            meta.cover = canvas.toDataURL('image/jpeg',0.84);
+        } catch {}
         // Допуск, в пределах которого разные Y всё ещё считаются одной и той же
         // визуальной строкой. Раньше группировали жёстким Math.round(y) — и
         // если у пары символов внутри ОДНОЙ строки Y отличался на доли пункта
@@ -1400,26 +1482,27 @@
         const format = detectFormat(file.name);
         if (!format) throw new Error('Поддерживаются форматы: .txt, .fb2, .epub, .pdf, .html, .docx, .zip (с любым из этих форматов внутри)');
 
+        const meta = {};
         let chapters, actualFormat = format;
         if (format === 'zip') {
-            const result = await parseZIPContainer(await file.arrayBuffer());
+            const result = await parseZIPContainer(await file.arrayBuffer(), meta);
             chapters = result.chapters;
             actualFormat = result.format;
         } else if (format === 'epub') {
-            chapters = await parseEPUB(await file.arrayBuffer());
+            chapters = await parseEPUB(await file.arrayBuffer(), meta);
         } else if (format === 'pdf') {
-            chapters = await parsePDF(await file.arrayBuffer());
+            chapters = await parsePDF(await file.arrayBuffer(), meta);
         } else if (format === 'html') {
             chapters = parseHTMLDoc(await decodeTextFile(file));
         } else if (format === 'docx') {
             chapters = await parseDOCX(await file.arrayBuffer());
         } else {
             const text = await decodeTextFile(file);
-            chapters = format === 'fb2' ? parseFB2(text) : parseTXT(text);
+            chapters = format === 'fb2' ? await parseFB2(text, meta) : parseTXT(text);
         }
 
         const paragraphCount = chapters.reduce((sum, c) => sum + c.paragraphs.length, 0);
-        return { chapters, paragraphCount, format: actualFormat, filename: file.name };
+        return { ...meta, chapters, paragraphCount, format: actualFormat, filename: file.name };
     }
 
     // ============================================================
@@ -1643,6 +1726,9 @@
         const saved = await shelfPut({
             bookKey: READER.bookKey,
             title: READER.bookTitle,
+            coverA: slots.A.parsed.cover,
+            coverB: READER.hasOriginal ? slots.B.parsed.cover : null,
+            author: slots.A.parsed.author, series: slots.A.parsed.series,
             filenameA: slots.A.file.name,
             formatA: slots.A.parsed.format,
             chaptersA: slots.A.parsed.chapters,
@@ -1676,24 +1762,47 @@
 
         if (!books.length) { list.innerHTML = '<div class="empty-msg">Пока нет сохранённых книг</div>'; return; }
 
-        list.innerHTML = books.map(b => `
-            <div class="shelf-item" data-key="${escapeAttr(b.bookKey)}">
-                <div class="icon">${ {fb2:'📗', pdf:'📕', docx:'📘', html:'🌐'}[b.formatA] || '📄' }</div>
-                <div class="info">
-                    <div class="title">${escapeHtml(b.title)}</div>
-                    <div class="meta">${b.chaptersB ? 'с оригиналом · ' : ''}${formatRelativeDate(b.lastOpened)}</div>
-                    <div class="shelf-progress"><div class="fill" style="width:${b.progressPercent || 0}%"></div></div>
-                </div>
-                <div class="shelf-percent">${b.progressPercent || 0}%</div>
-                <button class="delete-btn" data-key="${escapeAttr(b.bookKey)}" title="Удалить">✕</button>
-            </div>
-        `).join('');
+        drawVolumes(books);
+    }
 
+    function jacket(title, cover, format, offset) {
+        const colors = ['#355963','#824533','#3b4264','#57604a','#77364c','#965e29'];
+        const ink = colors[(Array.from(title).reduce((n,c)=>n+c.charCodeAt(0),0)+offset)%colors.length];
+        const content = validCover(cover) ? `<img loading="lazy" src="${cover}" alt="">`
+            : `<strong>${escapeHtml(title)}</strong><small>${escapeHtml((format||'LINK').toUpperCase())}</small>`;
+        return `<span class="jacket" style="--ink:${ink}">${content}</span>`;
+    }
+
+    function drawVolumes(books) {
+        const list = $('shelfList');
+        const order = $('orderBooks').value;
+        const query = $('findBook').value.trim().toLowerCase();
+        const favorite = b => safeStorage.getItem('favorite:'+b.bookKey)==='1';
+        const visible = books.filter(b => (order !== 'fav' || favorite(b)) &&
+            [b.title,b.filenameA,b.filenameB,b.author,b.series].join(' ').toLowerCase().includes(query));
+        const field = {name:'title',author:'author',series:'series'}[order];
+        if (field) visible.sort((a,b)=>(a[field]||'яяяя').localeCompare(b[field]||'яяяя','ru',{numeric:true}));
+        list.innerHTML = visible.map(b => `
+            <div class="shelf-item" data-key="${escapeAttr(b.bookKey)}">
+                <button class="open-volume">
+                    <span class="volume ${b.chaptersB?'paired':''}" aria-hidden="true">
+                        ${b.chaptersB ? jacket(b.filenameB||'Оригинал',b.coverB,b.formatB,1) : ''}
+                        ${jacket(b.title,b.coverA,b.formatA,0)}
+                    </span>
+                    <span class="caption">${escapeHtml(b.title)}</span>
+                    ${field && field!=='title' ? `<span class="caption">${escapeHtml(b[field]||'—')}</span>` : ''}
+                </button>
+                <div class="book-actions">${b.chaptersB?'⇄ ':''}${b.progressPercent||0}%
+                    <button class="star" aria-label="Избранное" aria-pressed="${favorite(b)}">${favorite(b)?'★':'☆'}</button>
+                    <button class="delete-btn" data-key="${escapeAttr(b.bookKey)}" aria-label="Удалить книгу">×</button>
+                </div>
+            </div>`).join('') || '<div class="empty-msg">Ничего не найдено</div>';
         list.querySelectorAll('.shelf-item').forEach(item => {
-            item.addEventListener('click', (e) => {
-                if (e.target.closest('.delete-btn')) return;
-                openFromShelf(item.dataset.key, books);
-            });
+            item.querySelector('.open-volume').onclick = () => openFromShelf(item.dataset.key,books);
+            item.querySelector('.star').onclick = e => {
+                safeStorage.setItem('favorite:'+item.dataset.key,e.currentTarget.getAttribute('aria-pressed')==='true'?'0':'1');
+                drawVolumes(books);
+            };
         });
         list.querySelectorAll('.delete-btn').forEach(btn => {
             btn.addEventListener('click', async (e) => {
@@ -1713,6 +1822,7 @@
         slots.A = {
             file: { name: entry.filenameA },
             parsed: {
+                cover: entry.coverA, author: entry.author, series: entry.series,
                 chapters: entry.chaptersA, format: entry.formatA, filename: entry.filenameA,
                 paragraphCount: entry.chaptersA.reduce((s, c) => s + c.paragraphs.length, 0)
             },
@@ -1722,11 +1832,15 @@
         slots.B = entry.chaptersB ? {
             file: { name: entry.filenameB },
             parsed: {
+                cover: entry.coverB,
                 chapters: entry.chaptersB, format: entry.formatB, filename: entry.filenameB,
                 paragraphCount: entry.chaptersB.reduce((s, c) => s + c.paragraphs.length, 0)
             },
             error: null
         } : { file: null, parsed: null, error: null };
+        renderSlot('A');
+        renderSlot('B');
+        updateCtaButtons();
         closeShelfPanel();
         enterReader(entry.chaptersB ? 'link' : 'read');
     }
@@ -1734,6 +1848,17 @@
     function openShelfPanel() { showShelfIoStatus(''); renderShelf(); setSheet($('shelfPanel'), true); }
     function closeShelfPanel() { setSheet($('shelfPanel'), false); }
     $('shelfOpenBtn').addEventListener('click', openShelfPanel);
+    $('findBook').oninput = renderShelf;
+    $('orderBooks').onchange = renderShelf;
+    $('addBook').onclick = () => {
+        for (const slot of ['A','B']) {
+            slots[slot] = { file:null, parsed:null, error:null };
+            $('file'+slot).value = '';
+            renderSlot(slot);
+        }
+        updateCtaButtons();
+        closeShelfPanel();
+    };
     $('shelfClose').addEventListener('click', closeShelfPanel);
     renderShelf(); // первичная отрисовка кнопки/счётчика при загрузке страницы
 
@@ -1837,6 +1962,8 @@
             filenameA,
             formatA: str(shelf.formatA) || 'txt',
             chaptersA,
+            coverA: validCover(shelf.coverA), coverB: validCover(shelf.coverB),
+            author: str(shelf.author), series: str(shelf.series),
             filenameB: chaptersB ? (str(shelf.filenameB) || 'original.txt') : null,
             formatB: chaptersB ? (str(shelf.formatB) || 'txt') : null,
             chaptersB,
@@ -2242,10 +2369,12 @@
         // Переносим кнопку темы в верхнюю панель читалки — иначе она,
         // будучи зафиксирована в углу экрана, перекрывает кнопку оглавления
         $('themeToggle').classList.add('in-topbar');
-        $('readerTopbar').insertBefore($('themeToggle'), $('tocToggle'));
+        $('readerTopbar').insertBefore($('themeToggle'), $('readMenu'));
         $('helpBtn').style.display = 'none';
 
-        setPanelsHidden(false);
+        setPanelsHidden(true);
+        refreshClock();
+        safeStorage.setItem('link.activeBook', READER.bookKey);
         shelfReady = saveToShelf();
         restoreReaderScroll(READER.lastScrollTop, () => {
             if (READER.target) {
@@ -2271,13 +2400,11 @@
             window.scrollTo(0, y);
             lastScrollY = y;
             paintProgress(y);
-            positionPanelRestoreBtn();
             requestAnimationFrame(() => {
                 window.scrollTo(0, y);
                 lastScrollY = window.scrollY;
                 paintProgress(window.scrollY);
                 isRestoringScroll = false;
-                positionPanelRestoreBtn();
                 if (onSettled) onSettled();
             });
         };
@@ -2314,7 +2441,11 @@
         closeAssistantPanel();
         return saving;
     }
-    $('backBtn').addEventListener('click', leaveReader);
+    $('backBtn').addEventListener('click', () => {
+        safeStorage.setItem('link.activeBook', '');
+        leaveReader();
+        openShelfPanel();
+    });
     // На случай закрытия вкладки без нажатия "Назад"
     window.addEventListener('pagehide', () => {
         if ($('readerView').classList.contains('active')) {
@@ -2346,8 +2477,8 @@
     function paintProgress(scrollTop) {
         const docHeight = document.documentElement.scrollHeight - window.innerHeight;
         const percent = docHeight > 0 ? (scrollTop / docHeight) * 100 : 0;
-        $('progressBar').style.width = Math.min(100, Math.max(0, percent)) + '%';
         updateChapterIndicator(scrollTop);
+        renderReadingStatus(percent);
         updatePanelVisibility(scrollTop);
     }
     function updateProgress() {
@@ -2372,85 +2503,41 @@
         }, 400);
     }
     function updateChapterIndicator(scrollTop) {
-        $('chapterIndicator').textContent = chapterName(page);
+        $('chapterIndicator').textContent = READER.bookTitle;
     }
 
-    // ===== Авто-скрытие верхней/нижней панели при скролле вниз =====
+    // ===== Авто-скрытие верхней/нижней панели при прокрутке =====
     let lastScrollY = 0;
     let panelsHidden = false;
-    let suppressAutoPanels = false;   // true во время скролла кнопками ▲▼ — чтобы они не дёргали панели
+    let suppressAutoPanels = false;   // true во время скролла касанием — чтобы они не дёргали панели
     let suppressAutoPanelsTimer = null;
     const HIDE_THRESHOLD = 8;     // минимальное движение, чтобы не дёргалось от дрожания пальца
-    const TOP_SAFE_ZONE = 40;     // у самого верха панели всегда показаны
 
     function setPanelsHidden(hidden) {
         panelsHidden = hidden;
+        $('readingStatus').hidden = !hidden;
+        $('bottomPanel').inert = hidden;
+        $('readerTopbar').inert = hidden;
         $('readerTopbar').classList.toggle('hidden', hidden);
-        $('progressTrack').classList.toggle('hidden', hidden);
         $('bottomPanel').classList.toggle('hidden', hidden);
-        // panelRestoreBtn сюда не входит — она теперь видна всегда, см. её CSS
-        $('scrollUpBtn').classList.toggle('show', hidden);
-        $('scrollDownBtn').classList.toggle('show', hidden);
     }
-
-    // Расстояние снаружи (от ⤒ до верхней линии bottomPanel) делаем равным
-    // расстоянию внутри (от той же линии до иконок панели) — считаем по
-    // фактической разметке, а не подбираем число на глаз: зависит от
-    // шрифта, реальных метрик строки и safe-area конкретного устройства.
-    // Мерить можно только пока bottomPanel не скрыта (translateY на скрытой
-    // панели сдвигает её rect за экран и даст неверные цифры).
-    function positionPanelRestoreBtn() {
-        if (panelsHidden) return;
-        const panel = $('bottomPanel');
-        const icon = panel.querySelector('.controls .round-btn');
-        if (!icon) return;
-        const panelRect = panel.getBoundingClientRect();
-        const iconRect = icon.getBoundingClientRect();
-        const innerGap = iconRect.top - panelRect.top;
-        $('panelRestoreBtn').style.bottom = (window.innerHeight - panelRect.top + innerGap) + 'px';
-    }
-    window.addEventListener('resize', () => positionPanelRestoreBtn());
 
     function updatePanelVisibility(scrollTop) {
         if (suppressAutoPanels) { lastScrollY = scrollTop; return; }
-        const delta = scrollTop - lastScrollY;
-        if (scrollTop <= TOP_SAFE_ZONE) {
-            if (panelsHidden) setPanelsHidden(false);
-        } else if (delta > HIDE_THRESHOLD && !panelsHidden) {
-            setPanelsHidden(true);
-        } else if (delta < -HIDE_THRESHOLD && panelsHidden) {
-            setPanelsHidden(false);
-        }
+        if (!panelsHidden && !isRestoringScroll && Math.abs(scrollTop-lastScrollY)>HIDE_THRESHOLD
+            && !$('searchPanel')?.classList.contains('open')) setPanelsHidden(true);
         lastScrollY = scrollTop;
     }
 
-    // Тумблер, а не только «показать»: тап прячет панели точно так же,
-    // как скролл вниз, и наоборот — не нужно скроллить, чтобы вернуть панели.
-    $('panelRestoreBtn').addEventListener('click', () => setPanelsHidden(!panelsHidden));
-
-    // ДВА ПАРАМЕТРА: сколько строк текста пролистывается за одно нажатие
-    // ▼ и ▲ отдельно. Строка меряется по фактической высоте строки текста
-    // (line-height), так что при увеличенном размере шрифта шаг остаётся
-    // соразмерным, а не «уезжает» на другое количество текста.
-    // Вверх — треть от вниз (тонкая подстройка позиции, а не перелистывание страницы).
-    const SCROLL_LINES_DOWN = 12;
-    const SCROLL_LINES_UP = Math.round(SCROLL_LINES_DOWN / 3);
-
-    function scrollByLines(direction) {
-        const bookContent = $('bookContent');
-        const lineHeight = bookContent ? parseFloat(getComputedStyle(bookContent).lineHeight) : 28;
-        const lines = direction < 0 ? SCROLL_LINES_UP : SCROLL_LINES_DOWN;
-        // Подавляем авто-показ/скрытие панелей на время анимации скролла (~500мс —
-        // с запасом больше, чем обычно длится smooth-скролл на такое расстояние),
-        // иначе прокрутка вверх кнопкой ▲ трактуется как "палец провёл вверх" и
-        // возвращает панели, которые пользователь как раз скрыл.
+    function scrollReadingArea(direction) {
+        const line = parseFloat(getComputedStyle($('bookArticle').querySelector('p') || $('bookContent')).lineHeight) || 28;
+        const height = innerHeight - $('readingStatus').offsetHeight;
+        const step = Math.max(line, height - line);
         suppressAutoPanels = true;
         clearTimeout(suppressAutoPanelsTimer);
         suppressAutoPanelsTimer = setTimeout(() => { suppressAutoPanels = false; }, 500);
-        window.scrollBy({ top: lineHeight * lines * direction, behavior: 'smooth' });
+        window.scrollBy({ top: step * direction, behavior: 'smooth' });
     }
-    $('scrollUpBtn').addEventListener('click', () => scrollByLines(-1));
-    $('scrollDownBtn').addEventListener('click', () => scrollByLines(1));
 
     window.addEventListener('scroll', updateProgress);
     window.addEventListener('resize', updateProgress);
@@ -2568,7 +2655,7 @@
             const el = document.getElementById(c.id);
             if (el) el.classList.add('has-materials');
         });
-        $('materialsToggle').style.display = READER.materials.length ? '' : 'none';
+        $('materialsToggle').style.display = '';
         if ($('materialsPanel').classList.contains('open')) renderMaterialsPanel();
     }
 
@@ -3083,8 +3170,8 @@
             <p style="margin-bottom:1rem;"><strong>В читалке:</strong> выделите слово или фразу — появятся «❓ Вопрос» (вопрос по содержанию с этим отрывком как контекстом), «📝 Заметка» (свои слова, без ИИ и без ключа), «🌐 Перевод» (художественный перевод отрывка на русский) и «📄 Оригинал» (если файл оригинала загружен). После вопроса, перевода или оригинала можно нажать «Оставить здесь» — так отрывок попадёт в «Материалы».</p>
             <p style="margin-bottom:1rem;">Любую выезжающую панель (полка, закладки, оформление, ассистент) можно закрыть не только крестиком, но и тапом по области чтения рядом.</p>
             <p style="margin-bottom:1rem;"><strong>Нижняя панель:</strong> «Аа» — размер шрифта, межстрочный интервал, поля страницы и абзацный отступ; «Метка» — закладка на видимый абзац; «Список» — все закладки; «ИИ» — «Ранее в книге», свободный вопрос по содержанию и ввод ключа; «Голос» — чтение вслух.</p>
-            <p style="margin-bottom:1rem;"><strong>☰ вверху</strong> — оглавление книги. Панели прячутся при скролле — потяните вверх, нажмите кружок в углу, чтобы вернуть, или используйте кнопки ▲/▼ для прокрутки без свайпов.</p>
-            <p style="margin-bottom:1rem;"><strong>📝 Материалы</strong> — значок появляется рядом с ☰, как только сохранена хотя бы одна карточка (комментарий, заметка, вопрос или оригинал для конкретного места). Внутри — по главам, тап открывает карточку и переходит к абзацу. У самого абзаца рядом с кружком закладки — мелкая метка того же цвета: тап по ней тоже открывает карточку.</p>
+<p>Касание центра показывает панели. Верх и низ экрана прокручивают текст с перекрытием в одну строку. Ползунок перемещает по главе, стрелки открывают соседние главы. Изменить кнопки и зоны можно через «⋮» → «Панель и касания».</p>
+            <p><strong>Материалы</strong> доступны через «⋮». Внутри — по главам, тап открывает карточку и переходит к абзацу. У самого абзаца рядом с кружком закладки — мелкая метка того же цвета: тап по ней тоже открывает карточку.</p>
             <p style="margin-bottom:1rem;"><strong>Тема</strong> (кнопка сверху) переключается по кругу: светлая → тёмная → monochrome ink.</p>
             <p style="margin-bottom:1rem;"><strong>Поиск</strong> (лупа вверху) идёт по тексту на экране. В режиме LINK — ещё и по второй версии. Совпадение из неё открывается в окне, страница не листается.</p>
             <p style="margin-bottom:1rem;">На полке <strong>«Экспорт»</strong> сохраняет книги, закладки и прогресс в JSON. <strong>«Импорт»</strong> добавляет: свои книги не затирает и не вытесняет. <strong>«Поделиться»</strong> отправляет этот JSON в другое приложение. Внутри полный текст книг, не только названия.</p>
@@ -3142,7 +3229,7 @@
         if (ttsHighlighted) ttsHighlighted.classList.add('tts-current');
     }
     // Подъезжаем к абзацу, только если он ушёл с экрана или слишком низко;
-    // панели при этом не дёргаем (тот же флаг, что и у кнопок ▲▼)
+    // панели при этом не дёргаем (тот же флаг, что и при касании)
     function ttsKeepInView(el) {
         const r = el.getBoundingClientRect();
         if (r.bottom > 80 && r.top < window.innerHeight * 0.6) return;
@@ -4614,6 +4701,7 @@ ${numbered}
     }
 
     async function openFromHash() {
+        if (location.hash.startsWith('#open=')) closeShelfPanel();
         const hash = location.hash;
         const match = /^#open=([A-Za-z0-9_.-]{20,400})$/.exec(hash);
         if (openingBook || !match) return;
@@ -4679,6 +4767,227 @@ ${numbered}
         }
     }
 
+    // Панель чтения и локальные предпочтения
+    const menuDialog = $('linkMenu'), menuBody = $('menuBody');
+    const toolNames = {
+        tocToggle:'Главы', typeToggle:'Текст', searchToggle:'Поиск',
+        assistantToggle:'ИИ', ttsBtn:'Озвучка', bookmarksPanelToggle:'Закладки',
+        bookmarkToggle:'Метка', materialsToggle:'Материалы'
+    };
+    const baseline = () => ({
+        order:Object.keys(toolNames), off:['bookmarkToggle','materialsToggle'],
+        double:false, zones:['up','up','up','up','menu','down','down','down','down']
+    });
+    let prefs = baseline();
+    try {
+        const saved = JSON.parse(safeStorage.getItem('link.reader.ui'));
+        if (saved && saved.order.slice().sort().join()===Object.keys(toolNames).sort().join()
+            && Array.isArray(saved.off) && saved.zones.length===9) prefs=saved;
+    } catch {}
+    const wrappers = {};
+    for (const [id,name] of Object.entries(toolNames)) {
+        const button = $(id);
+        let wrap = button.closest('.ctrl-wrap');
+        if (!wrap) {
+            wrap = document.createElement('div');
+            wrap.className='ctrl-wrap';
+            wrap.innerHTML='<span class="ctrl-label">'+name+'</span>';
+            wrap.prepend(button);
+        }
+        wrappers[id]=wrap;
+        if (id!=='ttsBtn') wrap.querySelector('span.ctrl-label').onclick=()=>button.click();
+    }
+    function arrangeTools() {
+        const bar=$('readerTools');
+        let count=0;
+        for (const id of prefs.order) {
+            const wrap=wrappers[id];
+            wrap.hidden=prefs.off.includes(id);
+            if (!wrap.hidden) count++;
+            bar.append(wrap);
+        }
+        bar.classList.toggle('double',prefs.double && count>1);
+        bar.style.setProperty('--columns',Math.ceil(count/2));
+        bar.scrollLeft=0;
+    }
+    arrangeTools();
+    function showMenu(title,drawer=false) {
+        $('menuTitle').textContent=title;
+        menuBody.replaceChildren();
+        menuDialog.classList.toggle('drawer',drawer);
+        if (!menuDialog.open) menuDialog.showModal();
+        menuDialog.scrollTop=0;
+    }
+    $('dismissMenu').onclick=()=>menuDialog.close();
+    menuDialog.onclick=e=>{
+        const r=menuDialog.getBoundingClientRect();
+        if (e.target===menuDialog && (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)) menuDialog.close();
+    };
+    function menuItem(name,action) {
+        const btn=document.createElement('button');
+        btn.className='item';
+        btn.textContent=name;
+        btn.onclick=()=>{menuDialog.close();action()};
+        menuBody.append(btn);
+    }
+    function chooseShelf(order) {
+        $('findBook').value='';
+        $('orderBooks').value=order;
+        if (isReaderActive()) $('backBtn').click();
+        else openShelfPanel();
+        $('shelfPanel').scrollTop=0;
+    }
+    $('shelfMenu').onclick=()=>{
+        showMenu('LINK',true);
+        menuItem('Моя полка',()=>chooseShelf('name'));
+        menuItem('Недавние',()=>chooseShelf('recent'));
+        menuItem('Избранное',()=>chooseShelf('fav'));
+        menuItem('Добавить книгу',()=>$('addBook').click());
+        const library = document.createElement("a");
+        library.className = "item";
+        library.href = "https://voicebot-iwdm.onrender.com/tma/";
+        library.target = "_blank";
+        library.rel = "noopener noreferrer";
+        library.textContent = "Онлайн-библиотека ↗";
+        library.onclick = () => menuDialog.close();
+        menuBody.append(library);
+        menuItem('Статистика чтения',showReadingStats);
+        menuItem('Панель и касания',editTools);
+        menuItem('Сменить тему',()=>themeBtn.click());
+        menuItem('Справка',()=>{closeShelfPanel();$('helpBtn').click()});
+    };
+    $('readMenu').onclick=()=>{
+        showMenu('Чтение');
+        menuItem('Панель и касания',editTools);
+        menuItem('Статистика чтения',showReadingStats);
+        menuItem('Материалы',openMaterialsPanel);
+        for (const id of prefs.order) if (prefs.off.includes(id) && id!=='materialsToggle')
+            menuItem(toolNames[id],()=>$(id).click());
+        menuItem('Моя полка',()=>$('backBtn').click());
+    };
+    function editTools() {
+        showMenu('Панель и касания');
+        const draft=JSON.parse(JSON.stringify(prefs));
+        menuBody.innerHTML=`<div class="row"><label><input type="checkbox" id="twoRows">Два ряда кнопок</label></div>
+            <p>Перетащите за ☰ или используйте стрелки. Скрытые команды доступны через ⋮.</p>
+            <div id="toolRows"></div><p>Зоны касания экрана</p><div class="zones"></div>
+            <div class="row"><button id="resetTools">Сбросить</button><button class="save" id="saveTools">Сохранить</button></div>`;
+        const rows=$('toolRows');
+        function drawDraft() {
+            $('twoRows').checked=draft.double;
+            rows.replaceChildren();
+            for (const id of draft.order) {
+                const row=document.createElement('div');
+                row.className='row';
+                row.dataset.id=id;
+                row.innerHTML=`<span class="handle">☰</span><label><input type="checkbox">${toolNames[id]}</label>
+                    <button aria-label="Выше">↑</button><button aria-label="Ниже">↓</button>`;
+                row.querySelector('input').checked=!draft.off.includes(id);
+                const [up,down]=row.querySelectorAll('button');
+                up.onclick=()=>{if(row.previousElementSibling) rows.insertBefore(row,row.previousElementSibling)};
+                down.onclick=()=>{if(row.nextElementSibling) rows.insertBefore(row.nextElementSibling,row)};
+                const grip=row.firstChild;
+                grip.onpointerdown=e=>{grip.setPointerCapture(e.pointerId);row.classList.add('moving')};
+                grip.onpointermove=e=>{
+                    if (!grip.hasPointerCapture(e.pointerId)) return;
+                    const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('#toolRows .row');
+                    if (!target || target===row) return;
+                    // Двигаем соседние строки, сохраняя захват указателя на ручке.
+                    const items=Array.from(rows.children);
+                    const i=items.indexOf(row), j=items.indexOf(target);
+                    if (i<j) for(let k=i+1;k<=j;k++) rows.insertBefore(items[k],row);
+                    else for(let k=i-1;k>=j;k--) rows.insertBefore(items[k],row.nextSibling);
+                };
+                grip.onlostpointercapture=()=>row.classList.remove('moving');
+                rows.append(row);
+            }
+            const options={up:'↑ Назад',down:'↓ Вперёд',menu:'Панели',none:'Нет',toc:'Главы',search:'Поиск'};
+            menuBody.querySelector('.zones').innerHTML=draft.zones.map((value,i)=>
+                '<select aria-label="Зона '+(i+1)+'">'+Object.entries(options).map(([k,v])=>
+                    '<option value="'+k+'" '+(k===value?'selected':'')+'>'+v+'</option>').join('')+'</select>').join('');
+        }
+        drawDraft();
+        $('resetTools').onclick=()=>{Object.assign(draft,baseline());drawDraft()};
+        $('saveTools').onclick=()=>{
+            const order=Array.from(rows.children,r=>r.dataset.id);
+            const off=Array.from(rows.children).filter(r=>!r.querySelector('input').checked).map(r=>r.dataset.id);
+            const zones=Array.from(menuBody.querySelectorAll('select'),n=>n.value);
+            if (!zones.includes('menu')) return alert('Назначьте хотя бы одной зоне действие «Панели».');
+            prefs={order,off,zones,double:$('twoRows').checked};
+            safeStorage.setItem('link.reader.ui',JSON.stringify(prefs));
+            arrangeTools();
+            menuDialog.close();
+        };
+    }
+
+    let batteryLevel='';
+    function refreshClock() {
+        $('readingClock').textContent=batteryLevel+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+    }
+    navigator.getBattery?.().then(b=>{
+        const update=()=>{batteryLevel=Math.round(b.level*100)+'% · ';refreshClock()};
+        b.addEventListener('levelchange',update);
+        update();
+    }).catch(()=>{});
+    const seek=$('chapterSeek');
+    function renderReadingStatus(percent) {
+        const pos=Math.min(100,Math.max(0,percent));
+        seek.value=Math.round(pos*10);
+        $('seekPercent').textContent=Math.round(pos)+'%';
+        $('readingChapter').textContent=(page+1)+'/'+chapters.length+' · '+chapterName(page);
+        $('readingPercent').textContent=((startIndex*100+pos*(endIndex-startIndex))/Math.max(1,ALL_PARAGRAPHS.length)).toFixed(1)+'%';
+        $('prevChapter').disabled=page===0;
+        $('nextChapter').disabled=page>=chapters.length-1;
+    }
+    seek.oninput=()=>{
+        suppressAutoPanels=true;
+        clearTimeout(suppressAutoPanelsTimer);
+        suppressAutoPanelsTimer=setTimeout(()=>suppressAutoPanels=false,450);
+        window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*seek.value/1000,behavior:'instant'});
+    };
+    $('prevChapter').onclick=()=>navigateChapter(chapterURL(page-1));
+    $('nextChapter').onclick=()=>navigateChapter(chapterURL(page+1));
+    document.addEventListener('keydown',event=>{
+        if (event.key==='Escape' && isReaderActive() && panelsHidden && !document.querySelector('dialog[open],.open')) setPanelsHidden(false);
+    });
+    let tapStart;
+    $('bookContent').addEventListener('pointerdown',e=>{
+        tapStart={x:e.clientX,y:e.clientY,t:performance.now(),selection:!!getSelection()?.toString()};
+    });
+    $('bookContent').addEventListener('pointercancel',()=>tapStart=null);
+    $('bookContent').addEventListener('click',e=>{
+        const t=tapStart;
+        tapStart=null;
+        if (!t || t.selection || e.detail>1 || performance.now()-t.t>420 || Math.hypot(e.clientX-t.x,e.clientY-t.y)>10
+            || e.target.closest('a,button,input,select') || getSelection()?.toString() || selectionToolbar.classList.contains('open')
+            || $('searchPanel').classList.contains('open') || modalOverlay.classList.contains('open')) return;
+        const action=prefs.zones[Math.floor(e.clientY*3/innerHeight)*3+Math.floor(e.clientX*3/innerWidth)];
+        if (action==='menu') setPanelsHidden(!panelsHidden);
+        else if (action==='toc') openTOC();
+        else if (action==='search') openSearch();
+        else if (action==='up'||action==='down') {
+            setPanelsHidden(true);
+            scrollReadingArea(action==='down'?1:-1);
+        }
+    });
+    // Учитываем время в активной вкладке после недавнего взаимодействия.
+    let lastActivity=Date.now();
+    for (const event of ['pointerdown','keydown','scroll']) window.addEventListener(event,()=>lastActivity=Date.now(),{passive:true});
+    setInterval(()=>{
+        if (document.hidden || !isReaderActive()) return;
+        refreshClock();
+        if (menuDialog.open || Date.now()-lastActivity>120000) return;
+        bookSave('readSeconds',(Number(bookLoad('readSeconds'))||0)+5);
+        safeStorage.setItem('link.readSeconds',(Number(safeStorage.getItem('link.readSeconds'))||0)+5);
+    },5000);
+    function showReadingStats() {
+        showMenu('Статистика чтения');
+        const duration=n=>Math.floor(n/3600)+' ч '+Math.floor(n%3600/60)+' мин '+n%60+' с';
+        menuBody.innerHTML='<p>Всего на устройстве</p><strong>'+duration(Number(safeStorage.getItem('link.readSeconds'))||0)+'</strong>';
+        if (isReaderActive()) menuBody.innerHTML+='<p>'+escapeHtml(READER.bookTitle)+'</p><strong>'+duration(Number(bookLoad('readSeconds'))||0)+'</strong>';
+        menuBody.innerHTML+='<p>Примерное время с момента обновления. После двух минут без действий счётчик приостанавливается.</p>';
+    }
+
     window.addEventListener('hashchange', openFromHash);
     history.scrollRestoration = 'manual';
     const requestedBook = new URL(location.href).searchParams.get('book');
@@ -4688,7 +4997,17 @@ ${numbered}
             if (books.some(b => b.bookKey === requestedBook)) openFromShelf(requestedBook, books);
             else showOpenStatus('Книги нет на полке этого браузера. Загрузите её, чтобы открыть главу.', false, true);
         }).finally(() => document.body.classList.remove('opening-book'));
-    } else openFromHash();
+    } else if (location.hash) openFromHash();
+    else {
+        shelfGetAll().then(books => {
+            if (location.hash || isReaderActive()) return;
+            const key = safeStorage.getItem('link.activeBook');
+            const entry = key === null ? books.sort((a,b)=>b.lastOpened-a.lastOpened)[0]
+                : books.find(b=>b.bookKey===key);
+            if (entry) openFromShelf(entry.bookKey,books);
+            else openShelfPanel();
+        }).catch(openShelfPanel).finally(()=>document.body.classList.remove('opening-book'));
+    }
 
     // ============================================================
     // PWA: регистрация service worker
