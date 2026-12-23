@@ -3,7 +3,7 @@
 // либо загружается пользователем заново; сервис-воркер отвечает только за то,
 // чтобы САМО приложение открывалось без сети.
 
-const CACHE_VERSION = 'link-shell-v33';
+const CACHE_VERSION = 'link-shell-v36';
 // Ядро: без него приложение не запустится — ставим «всё или ничего».
 const APP_CORE = [
     './',
@@ -69,32 +69,29 @@ self.addEventListener('activate', (event) => {
     );
 });
 
-const NAV_TIMEOUT_MS = 4000;
+const NAV_TIMEOUT_MS = 1500;
 async function handleNavigate(event) {
     const req = event.request;
-    const network = fetch(req).then((res) => {
-        // Все адреса глав (?book=&chapter=) — одна и та же страница: храним одну
-        // свежую копию, именно её потом и отдаём офлайн
-        const path = new URL(req.url).pathname;
-        const root = new URL(self.registration.scope).pathname;
-        if (res && res.ok && (path === root || path === root + 'index.html')) {
-            const copy = res.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put('./index.html', copy));
-        }
-        return res;
-    });
-    event.waitUntil(network.catch(() => {}));   // дать воркеру дописать кэш, даже если ответили из кэша
-    const cached = await caches.match('./index.html');
-    if (!cached) return network;                // кэша нет (первый запуск) — ждём сеть сколько нужно
-    const timeout = new Promise((resolve) => setTimeout(() => resolve(null), NAV_TIMEOUT_MS));
-    const res = await Promise.race([network.catch(() => null), timeout]);
-    return res || cached;
+    const response = fetch(req);
+    const path = new URL(req.url).pathname;
+    const root = new URL(self.registration.scope).pathname;
+    // Регистрируем запись до первого await, включая случай медленной сети.
+    event.waitUntil(response.then(res => {
+        if (!res.ok || (path !== root && path !== root+'index.html')) return;
+        const copy = res.clone();
+        return caches.open(CACHE_VERSION).then(cache=>cache.put('./index.html',copy));
+    }).catch(()=>{}));
+    const cached = await (await caches.open(CACHE_VERSION)).match('./index.html');
+    if (!cached) return response;
+    const timeout = new Promise(resolve=>setTimeout(()=>resolve(null),NAV_TIMEOUT_MS));
+    const fresh = await Promise.race([response.catch(()=>null),timeout]);
+    return fresh?.ok ? fresh : cached;
 }
 
 self.addEventListener('fetch', (event) => {
     const req = event.request;
     if (new URL(req.url).origin !== self.location.origin) return;
-    if (req.method !== 'GET') return; // не трогаем POST к api.groq.com и т.п.
+    if (req.method !== 'GET') return; // не трогаем POST к api и т.п.
 
     // Сама страница: сеть в приоритете (чтобы видеть свежую версию онлайн), но
     // если кэш есть, а сеть молчит дольше NAV_TIMEOUT_MS (плохой мобильный
@@ -106,16 +103,16 @@ self.addEventListener('fetch', (event) => {
     }
 
     // Всё остальное (иконки, шрифты, манифест) — кэш в приоритете, сеть как дополнение
-    event.respondWith(
-        caches.match(req).then((cached) => {
-            if (cached) return cached;
-            return fetch(req).then((res) => {
-                if (res && res.status === 200) {
-                    const copy = res.clone(); // сразу, пока тело ответа не прочитано
-                    caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy));
-                }
-                return res;
-            }).catch(() => cached || Response.error());
-        })
-    );
+    const cache = caches.open(CACHE_VERSION);
+    const result = cache.then(async store => {
+        const cached = await store.match(req);
+        if (cached) return {response:cached};
+        const response = await fetch(req);
+        const copy = response.status===200 ? response.clone() : null;
+        return {response,copy};
+    });
+    event.waitUntil(result.then(async ({copy})=>{
+        if (copy) await (await cache).put(req,copy);
+    }).catch(()=>{}));
+    event.respondWith(result.then(({response})=>response));
 });
