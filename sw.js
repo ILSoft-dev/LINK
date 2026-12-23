@@ -3,7 +3,7 @@
 // либо загружается пользователем заново; сервис-воркер отвечает только за то,
 // чтобы САМО приложение открывалось без сети.
 
-const CACHE_VERSION = 'link-shell-v31';
+const CACHE_VERSION = 'link-shell-v33';
 // Ядро: без него приложение не запустится — ставим «всё или ничего».
 const APP_CORE = [
     './',
@@ -63,7 +63,7 @@ self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys()
             .then((keys) => Promise.all(
-                keys.filter((key) => key !== CACHE_VERSION).map((key) => caches.delete(key))
+                keys.filter((key) => key.startsWith('link-shell-') && key !== CACHE_VERSION).map((key) => caches.delete(key))
             ))
             .then(() => self.clients.claim())
     );
@@ -73,9 +73,13 @@ const NAV_TIMEOUT_MS = 4000;
 async function handleNavigate(event) {
     const req = event.request;
     const network = fetch(req).then((res) => {
-        if (res && res.ok) {
+        // Все адреса глав (?book=&chapter=) — одна и та же страница: храним одну
+        // свежую копию, именно её потом и отдаём офлайн
+        const path = new URL(req.url).pathname;
+        const root = new URL(self.registration.scope).pathname;
+        if (res && res.ok && (path === root || path === root + 'index.html')) {
             const copy = res.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy));
+            caches.open(CACHE_VERSION).then((cache) => cache.put('./index.html', copy));
         }
         return res;
     });
@@ -107,7 +111,8 @@ self.addEventListener('fetch', (event) => {
             if (cached) return cached;
             return fetch(req).then((res) => {
                 if (res && res.status === 200) {
-                    caches.open(CACHE_VERSION).then((cache) => cache.put(req, res.clone()));
+                    const copy = res.clone(); // сразу, пока тело ответа не прочитано
+                    caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy));
                 }
                 return res;
             }).catch(() => cached || Response.error());

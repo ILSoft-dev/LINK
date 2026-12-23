@@ -855,28 +855,23 @@
     // БЕЗОПАСНАЯ ОБЁРТКА НАД localStorage
     // ============================================================
     const safeStorage = (() => {
+        // memory держит только то, что не удалось записать (переполнение, запрет).
+        // Один неудачный setItem не должен прятать всё уже сохранённое.
         const memory = {};
         let available = true;
-        try {
-            const testKey = '__storage_test__';
-            localStorage.setItem(testKey, '1');
-            localStorage.removeItem(testKey);
-        } catch (e) {
-            available = false;
-            console.warn('⚠️ localStorage недоступен, использую временное хранилище в памяти:', e && e.message);
-        }
+        try { localStorage.length; } catch (e) { available = false; }
+        const has = key => Object.prototype.hasOwnProperty.call(memory, key);
         return {
             getItem(key) {
-                if (available) {
-                    try { return localStorage.getItem(key); } catch (e) { available = false; }
-                }
-                return Object.prototype.hasOwnProperty.call(memory, key) ? memory[key] : null;
+                if (has(key)) return memory[key];
+                try { return localStorage.getItem(key); } catch (e) { return null; }
             },
             setItem(key, value) {
-                if (available) {
-                    try { localStorage.setItem(key, value); return; } catch (e) { available = false; }
+                try { localStorage.setItem(key, value); delete memory[key]; }
+                catch (e) {
+                    console.warn('Не удалось записать в localStorage:', e && e.message);
+                    memory[key] = String(value);
                 }
-                memory[key] = String(value);
             },
             // Все ключи с заданным префиксом — и из localStorage, и из
             // запасного хранилища в памяти (экспорт/импорт полки)
@@ -1435,17 +1430,17 @@
     // и для старых русских .txt/.fb2 молча даёт кракозябры.
     function decodeBytes(bytes) {
         const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-        const head = new TextDecoder('latin1').decode(u8.subarray(0, 240));
-        const decl = head.match(/encoding\s*=\s*["']?\s*([a-z0-9\-]+)/i);
+        if (u8[0] === 0xFF && u8[1] === 0xFE) return new TextDecoder('utf-16le').decode(u8);
+        if (u8[0] === 0xFE && u8[1] === 0xFF) return new TextDecoder('utf-16be').decode(u8);
+        const head = new TextDecoder('latin1').decode(u8.subarray(0, 1024));
+        const decl = head.match(/(?:encoding|charset)\s*=\s*["']?\s*([a-z0-9_\-]+)/i);
         const declared = decl ? decl[1].toLowerCase() : '';
-        const prefer1251 = declared === 'windows-1251' || declared === 'cp1251' || declared === 'windows-1252';
-        const encodings = prefer1251 ? ['windows-1251', 'utf-8'] : ['utf-8', 'windows-1251'];
-        for (const enc of encodings) {
-            try {
-                return new TextDecoder(enc, { fatal: enc === 'utf-8' }).decode(u8);
-            } catch (e) { /* next */ }
+        // Объявленную однобайтную кодировку (1251, 1252, KOI8-R…) берём как есть
+        if (declared && !declared.startsWith('utf')) {
+            try { return new TextDecoder(declared).decode(u8); } catch (e) { /* неизвестное имя */ }
         }
-        return new TextDecoder('utf-8').decode(u8);
+        try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); }
+        catch (e) { return new TextDecoder('windows-1251').decode(u8); }
     }
     async function decodeTextFile(file) {
         return decodeBytes(new Uint8Array(await file.arrayBuffer()));
@@ -2336,9 +2331,9 @@
         READER.originalChapters = READER.hasOriginal ? slots.B.parsed.chapters : null;
 
         // Восстанавливаем состояние именно ЭТОЙ книги
-        READER.bookmarks = JSON.parse(bookLoad('bookmarks') || '[]');
-        READER.recap = JSON.parse(bookLoad('recap') || 'null');
-        READER.materials = JSON.parse(bookLoad('materials') || '[]');
+        READER.bookmarks = parseStoredJSON(bookLoad('bookmarks'), []);
+        READER.recap = parseStoredJSON(bookLoad('recap'), null);
+        READER.materials = parseStoredJSON(bookLoad('materials'), []);
         const storedFurthestPara = parseInt(bookLoad('furthestParagraph'));
         READER.furthestParagraph = Number.isFinite(storedFurthestPara) ? storedFurthestPara : -1;
         if (openStatus) openStatus.hidden = true;
@@ -3573,31 +3568,122 @@
         return chunks;
     }
 
-    // Сохраняем сводку только на границе целого абзаца. При возврате
-    // назад сводку из будущего не включаем даже в промежуточные запросы.
-    async function recapSource(to, active) {
-        const checkpoint = parseStoredJSON(bookLoad('recapProgress'),null);
-        const prior = checkpoint && Number.isInteger(checkpoint.end) && checkpoint.end >= 0 &&
-            checkpoint.end < to && typeof checkpoint.text === 'string' ? checkpoint : null;
-        let notes = prior?.text || '';
-        const limit = READER.openrouterApiKey && !READER.apiKey ? 21000 : 8500;
-        const chunks = readChunks(prior ? prior.end+1 : 0, to, limit);
-        for (let i=0; i<chunks.length; i++) {
-            const part = chunks[i];
-            openModal('Ранее в книге', '<div class="loading">Разбираю прочитанное · '+(i+1)+' из '+chunks.length+'</div>');
-            const source = notes ? 'События с начала книги:\n'+notes+'\n\nПродолжение:\n'+part.text : part.text;
-            if (i === chunks.length-1) return source;
-            const result = stripReasoningLeak(await callLLM([
-                {role:'system',content:'Веди связную хронику всей прочитанной части книги на языке текста. Объедини предыдущую хронику и новый фрагмент. Сохраняй завязку, имена, причины и последствия ключевых событий из начала, середины и конца. Для нехудожественного текста сохраняй основные тезисы. Только факты из источника. До 1800 символов.'},
-                {role:'user',content:source}
-            ],700)).trim();
-            if (!active()) return null;
-            if (!result || !sameScript(result,source) || !isRecapGrounded(result,source) || result.length>3500)
-                throw new Error('Не удалось составить промежуточную сводку. Повторите попытку.');
-            notes = result;
-            if (!part.partial && !(checkpoint?.end > to))
-                bookSave('recapProgress',JSON.stringify({end:part.lastIdx,text:notes}));
+    // Прочитанное делится на блоки, у каждого блока своя короткая хроника. Хроники
+    // не переписываются друг поверх друга, поэтому начало книги не теряется.
+    // Последние абзацы идут в финальный запрос дословно.
+    const RECAP_TAIL_CHARS = 5000;
+    const RECAP_NOTES_CHARS = 7000;
+    const RECAP_GROQ_BLOCK = 8500;
+
+    function splitText(text, limit) {
+        const out = [];
+        while (text.length > limit) {
+            const space = text.lastIndexOf(' ', limit);
+            const n = space > limit / 2 ? space : limit;
+            out.push(text.slice(0, n));
+            text = text.slice(n);
         }
+        if (text) out.push(text);
+        return out;
+    }
+
+    async function summarizeBlock(source, maxChars) {
+        const messages = text => [
+            {role:'system',content:'Составь краткую хронику фрагмента книги на языке текста: кто действует (имена, пол и роли — как в тексте), что произошло, почему и чем кончилось. Для нехудожественного текста — основные тезисы. Только факты из источника, предположения героев не выдавай за факты. Без вступлений. До ' + maxChars + ' символов.'},
+            {role:'user',content:text}
+        ];
+        const ask = async (call, text) => {
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    const result = stripReasoningLeak(await call(messages(text), 900)).trim();
+                    if (result && sameScript(result,text) && isRecapGrounded(result,text)) return result.slice(0, maxChars * 2);
+                    throw new Error('Не удалось составить промежуточную сводку. Повторите попытку.');
+                } catch (err) {
+                    if (attempt) throw err;
+                    await new Promise(r => setTimeout(r, 3000));
+                }
+            }
+        };
+        if (READER.openrouterApiKey) {
+            try { return await ask(callOpenRouterViaRelay, source); }
+            catch (err) { if (!READER.apiKey) throw err; }
+        }
+        // Запасной Groq: длинный блок шлём частями, иначе fitMessagesForGroq молча вырежет середину
+        const notes = [];
+        for (const piece of splitText(source, RECAP_GROQ_BLOCK)) notes.push(await ask(callGroq, piece));
+        return notes.join('\n');
+    }
+
+    async function recapSource(to, active) {
+        // Готовые блоки переиспользуем; блоки дальше текущего места не берём (без спойлеров)
+        const saved = parseStoredJSON(bookLoad('recapProgress'),null);
+        const parts = [];
+        let next = 0;
+        if (saved?.v === 2 && Array.isArray(saved.parts)) {
+            for (const p of saved.parts) {
+                if (!p || !Number.isInteger(p.end) || p.end < next || p.end > to || typeof p.text !== 'string') break;
+                parts.push(p);
+                next = p.end + 1;
+            }
+        }
+
+        let tailFrom = to + 1, size = 0;
+        while (tailFrom > next) {
+            const len = ALL_PARAGRAPHS[tailFrom-1].textContent.trim().length + 1;
+            if (size + len > RECAP_TAIL_CHARS) break;
+            size += len;
+            tailFrom--;
+        }
+        let tail = ALL_PARAGRAPHS.slice(tailFrom, to+1).map(p => p.textContent.trim()).join('\n');
+
+        const limit = READER.openrouterApiKey ? 21000 : RECAP_GROQ_BLOCK;
+        const chunks = next < tailFrom ? readChunks(next, tailFrom-1, limit) : [];
+        const results = new Array(chunks.length);
+        const canCache = !(saved?.v === 2 && saved.parts?.at(-1)?.end > to);
+        let started = 0, done = 0, failed = false;
+        const progress = () => openModal('Ранее в книге', '<div class="loading">Разбираю прочитанное · ' + done + ' из ' + chunks.length + '</div>');
+        const worker = async () => {
+            while (started < chunks.length && !failed && active()) {
+                const i = started++;
+                try { results[i] = await summarizeBlock(chunks[i].text, 700); }
+                catch (err) { failed = true; throw err; }
+                done++;
+                if (active()) progress();
+            }
+        };
+        if (chunks.length) progress();
+        // OpenRouter — по три запроса разом; у Groq жёсткий лимит токенов в минуту, поэтому по одному
+        const workers = Array.from({length: READER.openrouterApiKey ? 3 : 1}, worker);
+        const settled = await Promise.allSettled(workers);
+        if (!active()) return null;
+
+        // Сохраняем то, что успело посчитаться подряд, даже если дальше случилась ошибка.
+        // Маленький остаток не кэшируем, чтобы не плодить крошечные блоки.
+        if (canCache) {
+            const keep = parts.slice();
+            for (let i=0; i<chunks.length && results[i]; i++) {
+                if (chunks[i].partial || chunks[i].text.length < limit/2) break;
+                keep.push({end:chunks[i].lastIdx, text:results[i]});
+            }
+            if (keep.length) bookSave('recapProgress', JSON.stringify({v:2, parts:keep}));
+        }
+        const error = settled.find(r => r.status === 'rejected');
+        if (error) throw error.reason;
+
+        let notes = parts.map(p => p.text).concat(results);
+        // Очень длинная книга: сжимаем соседние хроники группами, порядок сохраняется
+        while (notes.join('\n').length > RECAP_NOTES_CHARS && notes.length > 1) {
+            const merged = [];
+            for (let i=0; i<notes.length && active(); i+=4) {
+                const group = notes.slice(i,i+4);
+                merged.push(group.length > 1 ? await summarizeBlock(group.join('\n'), 800) : group[0]);
+            }
+            if (!active()) return null;
+            notes = merged;
+        }
+        notes = notes.join('\n').slice(0, RECAP_NOTES_CHARS);
+        if (!notes) return tail;
+        return 'РАНЕЕ (хроника по порядку):\n' + notes + '\n\nПОСЛЕДНИЙ ФРАГМЕНТ (дословно):\n' + tail;
     }
     // Индекс последнего абзаца, целиком ушедшего ЗА верх экрана (offsetTop +
     // offsetHeight <= scrollY) — не текущего видимого места. «Ранее» должно
@@ -3858,7 +3944,9 @@ ${langLine}
 - Категорически запрещено использовать местоимения первого лица («я», «мы», «мой», «наш»).
 
 Правила формирования ТЕКУЩЕЕ:
-- Напиши от 4 до 6 цельных предложений без нумерации, маркеров и переносов строк.
+- Напиши от 5 до 8 цельных предложений без нумерации, маркеров и переносов строк.
+- Если есть разделы «РАНЕЕ» и «ПОСЛЕДНИЙ ФРАГМЕНТ»: сначала главная линия из «РАНЕЕ», и только последние одно-два предложения — о последнем фрагменте. Не своди пересказ к последней сцене.
+- Соблюдай пол героев и согласование. Версии и догадки героев называй версиями, а не фактами.
 - Только факты из текста выше: кто действует (называй героев по именам, как в тексте), что произошло и в каком порядке, чем закончился последний эпизод. Связки «но», «поэтому», «после этого» — приветствуются.
 - Если книга нехудожественная — перескажи основные положения и выводы по порядку.
 - Ничего не выдумывай и не используй знание этой книги вне текста выше. Если событий в тексте пока мало — так и напиши коротко, без домыслов и общих слов.
@@ -3872,7 +3960,7 @@ ${langLine}
 Ответь строго в таком формате:
 
 ТЕКУЩЕЕ:
-4-6 предложений единым абзацем без списков и цифр
+5-8 предложений единым абзацем без списков и цифр
 
 НЕЗАКРЫТО:
 - пункт 1
@@ -4205,6 +4293,7 @@ ${sampleBookText()}
                 : '';
 
             openModal('❓ Вопрос по содержанию', '<div class="loading"><div class="loading-spinner"></div>Ищу ответ...</div>');
+            const active = beginAnalysis();
 
             try {
                 let bookType = getBookType();
@@ -4243,6 +4332,7 @@ ${excerptBlock}
                         : 'Ты — внимательный собеседник по книге, отвечаешь строго по тексту и честно признаёшь, если ответа в нём нет.' },
                     { role: 'user', content: prompt }
                 ], learn ? 1500 : 1200);
+                if (!active()) return;
 
                 openModal('❓ Вопрос по содержанию', `
                     <div style="margin-bottom:1rem;">
@@ -4259,6 +4349,7 @@ ${excerptBlock}
                 // оставить в материалах; из панели «Ассистент» — нет, там нет привязки к месту.
                 if (paragraphId) appendMaterialsSaveBar(() => offerSaveToMaterials(paragraphId, 'question', excerpt, question, answer));
             } catch (err) {
+                if (!active()) return;
                 openModal('Вопрос по содержанию', `<div style="color:#ff6b6b;">❌ Ошибка: ${escapeHtml(err.message)}</div>`);
             }
         });
@@ -4339,6 +4430,7 @@ ${excerptBlock}
         const para = anchorEl ? anchorEl.closest('p[id^="p-"]') : null;
         selectionToolbar.classList.remove('open');
         openModal('🌐 Перевод', '<div class="loading"><div class="loading-spinner"></div>Перевожу...</div>');
+        const active = beginAnalysis();
 
         try {
             const prompt = `# Role
@@ -4365,6 +4457,7 @@ ${selected}
                 { role: 'system', content: 'Ты — профессиональный литературный переводчик. Отвечаешь только переводом, без вступлений и пояснений.' },
                 { role: 'user', content: prompt }
             ], 900);
+            if (!active()) return;
 
             openModal('🌐 Перевод', `
                 <div style="margin-bottom:1rem;">
@@ -4378,6 +4471,7 @@ ${selected}
             `);
             if (para) appendMaterialsSaveBar(() => offerSaveToMaterials(para.id, 'translation', selected, translation));
         } catch (err) {
+            if (!active()) return;
             openModal('Перевод', `<div style="color:#ff6b6b;">❌ Ошибка: ${escapeHtml(err.message)}</div>`);
         }
     });
@@ -4583,6 +4677,7 @@ ${selected}
         if (!READER.apiKey && !READER.openrouterApiKey) { promptForApiKey(); return; }
 
         openModal('📄 Оригинал', '<div class="loading"><div class="loading-spinner"></div>Ищу соответствие в оригинале...</div>');
+        const active = beginAnalysis();
 
         try {
             const selSentences = selectedText.split(/(?<=[.!?…])\s+/).filter(Boolean).length;
@@ -4608,6 +4703,7 @@ ${numbered}
                 { role: 'system', content: 'Ты сопоставляешь фрагмент перевода с предложениями оригинала. Отвечай только номерами из списка или словом НЕТ.' },
                 { role: 'user', content: searchPrompt }
             ], 600));
+            if (!active()) return;
 
             if (!rawAnswer || /^нет\b/i.test(rawAnswer.trim())) {
                 throw new Error('Рядом с этим местом соответствия не нашлось. Попробуйте выделить чуть больше текста.');
@@ -4621,6 +4717,7 @@ ${numbered}
             const quote = units.slice(from - 1, to).map((u, i) => (i ? u.sep : '') + u.text).join('').trim();
             showCompare(quote, true);
         } catch (err) {
+            if (!active()) return;
             openModal('Сравнение с оригиналом', `<div style="color:#ff6b6b;">❌ ${escapeHtml(err.message)}</div>`);
         }
     });
