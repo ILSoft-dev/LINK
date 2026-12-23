@@ -127,13 +127,21 @@
     /* ============================================================
        ЭКРАН ЗАГРУЗКИ
        ============================================================ */
-    body.opening-book #uploadScreen,
-    body.opening-book #themeToggle,
-    body.opening-book #helpBtn{display:none}
-    #uploadScreen{
-        display:flex; flex-direction:column; align-items:center;
-        padding:2.5rem 1.25rem 2rem; min-height:100vh; min-height:100dvh;
-    }
+    #helpBtn,body > #themeToggle{display:none}
+    #shelfPanel{transition:none}
+    #uploadScreen{margin:auto;width:min(92vw,430px);max-height:92dvh;padding:20px;border:none;border-radius:22px;background:var(--bg);color:var(--text);overscroll-behavior:contain}
+    #uploadScreen::backdrop{background:#120e0a80}
+    #uploadScreen .panel-header{font:600 21px Lora,serif;color:var(--accent)}
+    #uploadScreen .dropzone{padding:16px;text-align:left;background:var(--bg-card)}
+    #uploadScreen .dz-label{font-size:15px;text-transform:none}
+    #uploadScreen .dz-filename{margin-top:4px;line-height:1.5;word-break:normal;overflow-wrap:anywhere}
+    #uploadScreen .dz-meta{margin:14px 0;text-align:center;line-height:1.5}
+    #uploadScreen .cta-btn{letter-spacing:0;text-transform:none;padding:14px 8px}
+    #uploadScreen .cta-row{margin-top:0}
+    #uploadScreen .swap-row:not(.connected){display:none}
+    #uploadScreen .swap-row:not(.connected)+.dropzone{margin-top:12px}
+    #uploadScreen .cta-btn[hidden]{display:none}
+    #uploadScreen #clearB{color:var(--accent);background:none;border:none;padding:10px;font:14px Inter;cursor:pointer}
     header{ text-align:center; margin-bottom:1.6rem; max-width:20rem; }
     .brand{
         font-family:'Lora', serif; font-weight:700;
@@ -609,7 +617,7 @@
 </head>
 <body>
 <script>
-    // До первого кадра скрываем стартовый экран, пока книга читается из IndexedDB.
+    // Получаем начальную книгу из IndexedDB.
     if (!location.hash) {
         document.body.classList.add('opening-book');
     }
@@ -623,58 +631,35 @@
     <!-- ============================================================
          ЭКРАН ЗАГРУЗКИ
          ============================================================ -->
-    <div id="uploadScreen">
-        <header>
-            <h1 class="brand">LINK</h1>
-            <div class="brand-rule"></div>
-            <p class="tagline">
-                <span class="tagline-lead">Читай перевод.</span>
-                <span class="tagline-follow">Сверяйся с оригиналом <span class="tagline-aside">(или источником)</span></span>
-            </p>
-            <div id="shelfLinkWrap" style="margin-top:1rem;">
-                <button id="shelfOpenBtn" class="cta-btn secondary" style="width:auto;display:inline-block;padding:.6rem 1.3rem;">📚 Моя полка <span id="shelfCount"></span></button>
+    <dialog id="uploadScreen" aria-labelledby="addTitle">
+        <div class="panel-header"><span id="addTitle">Добавить книгу</span><button class="plain" id="cancelUpload" aria-label="Закрыть">×</button></div>
+        <div class="dropzones">
+            <div class="dropzone" id="zoneA" tabindex="0" role="button">
+                <div class="dz-label">Выбрать книгу</div>
+                <div class="dz-filename" id="filenameA">Нажмите или перетащите файл</div>
+                <div class="dz-error" role="alert" id="errorA"></div>
+                <input type="file" id="fileA" accept=".txt,.fb2,.epub,.pdf,.docx,.html,.htm,.zip" hidden>
             </div>
-        </header>
-
-        <main class="card" id="uploadCard">
-            <div class="dropzones">
-                <div class="dropzone" id="zoneA" tabindex="0" role="button" aria-label="Загрузить основной текст для чтения">
-                    <div class="dz-icon">📖</div>
-                    <div class="dz-label" id="labelA">Текст для чтения</div>
-                    <div class="dz-hint">Перетащите файл сюда или нажмите, чтобы выбрать</div>
-                    <div class="dz-meta">.txt · .fb2 · .epub · .pdf · .docx · .html · .zip</div>
-                    <div class="dz-filename" id="filenameA">Файл не выбран</div>
-                    <div class="dz-error" id="errorA"></div>
-                    <input type="file" id="fileA" accept=".txt,.fb2,.epub,.pdf,.docx,.html,.htm,.zip" hidden>
-                </div>
-
-                <div class="swap-row">
-                    <div class="line"></div>
-                    <button class="round-btn swap-btn" id="swapBtn" title="Поменять файлы местами" aria-label="Поменять файлы местами">⇄</button>
-                    <div class="line"></div>
-                </div>
-
-                <div class="dropzone" id="zoneB" tabindex="0" role="button" aria-label="Загрузить оригинал для сравнения (необязательно)">
-                    <div class="dz-icon">🔤</div>
-                    <div class="dz-label" id="labelB">Оригинал <span style="opacity:.6;font-weight:400;">(необязательно)</span></div>
-                    <div class="dz-hint">Чтобы сверять выделенный отрывок с исходником</div>
-                    <div class="dz-meta">.txt · .fb2 · .epub · .pdf · .docx · .html · .zip</div>
-                    <div class="dz-filename" id="filenameB">Файл не выбран</div>
-                    <div class="dz-error" id="errorB"></div>
-                    <input type="file" id="fileB" accept=".txt,.fb2,.epub,.pdf,.docx,.html,.htm,.zip" hidden>
-                </div>
+            <div class="swap-row">
+                <div class="line"></div>
+                <button class="round-btn swap-btn" id="swapBtn" aria-label="Поменять файлы местами">⇅</button>
+                <div class="line"></div>
             </div>
-
-            <div class="cta-row">
-                <button class="cta-btn secondary" id="readBtn" disabled>Читать</button>
-                <button class="cta-btn" id="linkBtn" disabled>LINK</button>
+            <div class="dropzone" id="zoneB" tabindex="0" role="button">
+                <div class="dz-label">＋ Вторая версия</div>
+                <div class="dz-filename" id="filenameB">Оригинал или другой перевод по желанию</div>
+                <div class="dz-error" role="alert" id="errorB"></div>
+                <input type="file" id="fileB" accept=".txt,.fb2,.epub,.pdf,.docx,.html,.htm,.zip" hidden>
             </div>
-            <div class="cta-hint">«Читать» — только загруженный текст. «LINK» — оба файла: сравнение с оригиналом и разбор отрывков.</div>
-            <div class="status" id="status"></div>
-        </main>
-
-        <footer>LINK — связь двух версий одной книги</footer>
-    </div>
+            <button id="clearB" hidden>Убрать вторую версию</button>
+        </div>
+        <div class="dz-meta">EPUB · FB2 · PDF · TXT · DOCX · HTML · ZIP</div>
+        <div class="cta-row">
+            <button class="cta-btn secondary" id="readBtn" disabled>Читать</button>
+            <button class="cta-btn" id="linkBtn" disabled>Link</button>
+        </div>
+        <div class="status" id="status"></div>
+    </dialog>
 
     <!-- ============================================================
          ЧИТАЛКА
@@ -745,7 +730,7 @@
     <!-- ПАНЕЛЬ ЗАКЛАДОК -->
         <div class="sheet-overlay" id="sheetOverlay"></div>
     <div class="bookmarks-panel" id="shelfPanel">
-        <div class="panel-header"><button class="plain" id="shelfMenu" aria-label="Меню библиотеки">☰</button><span>Моя полка</span><button id="addBook">＋ Добавить</button><button class="close-btn" id="shelfClose">✕</button></div>
+        <div class="panel-header"><button class="plain" id="shelfMenu" aria-label="Меню библиотеки">☰</button><span>Моя полка</span><button id="addBook">＋ Добавить</button></div>
         <div class="tools">
             <input type="search" id="findBook" placeholder="Поиск по полке" aria-label="Поиск по полке">
             <select id="orderBooks" aria-label="Порядок книг"><option value="recent">Недавние</option><option value="name">По названию</option><option value="author">По автору</option><option value="series">По серии</option><option value="fav">Избранное</option></select>
@@ -819,7 +804,7 @@
         <div class="panel-header"><span>Ассистент</span><button class="close-btn" id="assistantClose">✕</button></div>
         <button type="button" class="ai-item" id="assistantSummaryItem">
             <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/><path d="M10 13h4"/><path d="M10 17h4"/></svg>
-            <div><div class="ai-name">Ранее в книге</div><div class="ai-desc">Что уже было и что из этого следует — без страницы, которая сейчас на экране</div></div>
+            <div><div class="ai-name">Ранее в книге</div><div class="ai-desc">С начала книги до верхнего края экрана. Для длинного текста потребуется несколько запросов.</div></div>
         </button>
         <button type="button" class="ai-item" id="assistantAskItem">
             <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
@@ -827,7 +812,7 @@
         </button>
         <button type="button" class="ai-item" id="assistantCharsItem">
             <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <div><div class="ai-name">Персонажи</div><div class="ai-desc">Кто есть кто по прочитанному: роль, примечательное, связи — без спойлеров</div></div>
+            <div><div class="ai-name">Персонажи</div><div class="ai-desc">С начала книги до текущего экрана. Длинный текст разбирается частями.</div></div>
         </button>
         <button type="button" class="ai-item" id="assistantKeyItem">
             <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21.5 6.5-9 9"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>
@@ -1524,7 +1509,7 @@
             filenameEl.classList.add('has-file');
             zone.classList.add('filled');
         } else {
-            filenameEl.textContent = 'Файл не выбран';
+            filenameEl.textContent = slot==='A' ? 'Нажмите или перетащите файл' : 'Оригинал или другой перевод по желанию';
             filenameEl.classList.remove('has-file');
             zone.classList.remove('filled');
         }
@@ -1532,14 +1517,14 @@
     }
 
     async function handleFile(slot, file) {
-        const s = slots[slot];
-        s.file = file; s.parsed = null; s.error = null; s.catalogId = null;
+        const s = slots[slot] = {file,parsed:null,error:null,catalogId:null};
+        $('file'+slot).value='';
         renderSlot(slot);
-        try {
-            s.parsed = await parseFile(file);
-        } catch (err) {
-            s.error = err.message;
-        }
+        updateCtaButtons();
+        $('filename'+slot).textContent='Открываю '+file.name+'…';
+        try { s.parsed = await parseFile(file); }
+        catch (err) { s.error = err.message; }
+        if (slots[slot] !== s) return;
         renderSlot(slot);
         updateCtaButtons();
     }
@@ -1549,6 +1534,7 @@
         const aReady = !!(slots.A.file && slots.A.parsed && !slots.A.error);
         const bReady = !!(slots.B.file && slots.B.parsed && !slots.B.error);
         $('readBtn').disabled = !aReady;
+        $('clearB').hidden = !slots.B.file;
         $('linkBtn').disabled = !(aReady && bReady);
 
         const bothReady = aReady && bReady;
@@ -1756,7 +1742,7 @@
         const books = await shelfGetAll();
         books.sort((a, b) => b.lastOpened - a.lastOpened);
 
-        $('shelfCount').textContent = books.length ? `(${books.length})` : '';
+
         $('shelfExportBtn').disabled = !books.length;
         $('shelfShareBtn').disabled = !books.length;
 
@@ -1847,20 +1833,22 @@
 
     function openShelfPanel() { showShelfIoStatus(''); renderShelf(); setSheet($('shelfPanel'), true); }
     function closeShelfPanel() { setSheet($('shelfPanel'), false); }
-    $('shelfOpenBtn').addEventListener('click', openShelfPanel);
+
     $('findBook').oninput = renderShelf;
     $('orderBooks').onchange = renderShelf;
-    $('addBook').onclick = () => {
-        for (const slot of ['A','B']) {
-            slots[slot] = { file:null, parsed:null, error:null };
-            $('file'+slot).value = '';
-            renderSlot(slot);
-        }
+    function resetSlot(slot) {
+        slots[slot] = {file:null,parsed:null,error:null};
+        $('file'+slot).value='';
+        renderSlot(slot);
         updateCtaButtons();
-        closeShelfPanel();
+    }
+    $('addBook').onclick = () => {
+        resetSlot('A');
+        resetSlot('B');
+        uploadScreen.showModal();
     };
-    $('shelfClose').addEventListener('click', closeShelfPanel);
-    renderShelf(); // первичная отрисовка кнопки/счётчика при загрузке страницы
+    $('clearB').onclick=()=>resetSlot('B');
+    $('cancelUpload').onclick=()=>uploadScreen.close();
 
     // ============================================================
     // ЭКСПОРТ / ИМПОРТ ПОЛКИ — перенос библиотеки между устройствами
@@ -2363,6 +2351,8 @@
         $('selectionOriginalBtn').style.display = READER.hasOriginal ? 'flex' : 'none';
 
         // Убираем текст экрана загрузки из документа для браузерной озвучки.
+        if (uploadScreen.open) uploadScreen.close();
+        closeShelfPanel();
         if (uploadScreen.isConnected) uploadScreen.replaceWith(uploadPosition);
         document.getElementById('readerView').classList.add('active');
 
@@ -2417,6 +2407,7 @@
     $('readBtn').addEventListener('click', () => enterReader('read'));
     $('linkBtn').addEventListener('click', () => enterReader('link'));
     function leaveReader() {
+        analysisRun++;
         clearTimeout(lastScrollTopSaveTimer);
         lastScrollTopSaveTimer = null;
         rememberPosition(Math.round(window.scrollY));
@@ -2895,7 +2886,7 @@
 
     // Тап по подложке закрывает ту из четырёх панелей, что сейчас открыта
     $('sheetOverlay').addEventListener('click', () => {
-        closeShelfPanel(); closeBookmarksPanel(); closeTypePanel(); closeAssistantPanel();
+        closeBookmarksPanel(); closeTypePanel(); closeAssistantPanel();
     });
 
     // ============================================================
@@ -3159,16 +3150,16 @@
         $('modalBody').innerHTML = content;
         modalOverlay.classList.add('open');
     }
-    function closeModal() { modalOverlay.classList.remove('open'); }
+    function closeModal() { analysisRun++; modalOverlay.classList.remove('open'); }
     $('modalClose').addEventListener('click', closeModal);
     modalOverlay.addEventListener('click', (e) => { if (e.target === modalOverlay) closeModal(); });
 
     $('helpBtn').addEventListener('click', () => {
         openModal('Как это работает', `
             <p style="margin-bottom:1rem;"><strong>1. Загрузите текст.</strong> Файл для чтения — обязателен, оригинал — по желанию. Форматы: .txt, .fb2, .epub, .pdf, .docx, .html, а также .zip с любым из этих форматов внутри.</p>
-            <p style="margin-bottom:1rem;"><strong>«Читать»</strong> — открывает книгу без оригинала. <strong>LINK</strong> — открывает с оригиналом, добавляя сравнение отрывков.</p>
+            <p style="margin-bottom:1rem;"><strong>«Читать»</strong> — открывает одну книгу. <strong>«Link»</strong> — открывает с оригиналом, добавляя сравнение отрывков.</p>
             <p style="margin-bottom:1rem;"><strong>В читалке:</strong> выделите слово или фразу — появятся «❓ Вопрос» (вопрос по содержанию с этим отрывком как контекстом), «📝 Заметка» (свои слова, без ИИ и без ключа), «🌐 Перевод» (художественный перевод отрывка на русский) и «📄 Оригинал» (если файл оригинала загружен). После вопроса, перевода или оригинала можно нажать «Оставить здесь» — так отрывок попадёт в «Материалы».</p>
-            <p style="margin-bottom:1rem;">Любую выезжающую панель (полка, закладки, оформление, ассистент) можно закрыть не только крестиком, но и тапом по области чтения рядом.</p>
+            <p style="margin-bottom:1rem;">Выезжающие панели (закладки, оформление, ассистент) можно закрыть не только крестиком, но и тапом по области чтения рядом.</p>
             <p style="margin-bottom:1rem;"><strong>Нижняя панель:</strong> «Аа» — размер шрифта, межстрочный интервал, поля страницы и абзацный отступ; «Метка» — закладка на видимый абзац; «Список» — все закладки; «ИИ» — «Ранее в книге», свободный вопрос по содержанию и ввод ключа; «Голос» — чтение вслух.</p>
 <p>Касание центра показывает панели. Верх и низ экрана прокручивают текст с перекрытием в одну строку. Ползунок перемещает по главе, стрелки открывают соседние главы. Изменить кнопки и зоны можно через «⋮» → «Панель и касания».</p>
             <p><strong>Материалы</strong> доступны через «⋮». Внутри — по главам, тап открывает карточку и переходит к абзацу. У самого абзаца рядом с кружком закладки — мелкая метка того же цвета: тап по ней тоже открывает карточку.</p>
@@ -3554,16 +3545,59 @@
         const tailSize = LIMIT - headSize;
         return full.slice(0, headSize) + '\n\n…(пропущена середина — книга длинная)…\n\n' + full.slice(-tailSize);
     }
-    // Текст ОДНОЙ главы целиком (для «Ранее в книге» — не всё прочитанное,
-    // только последняя прочитанная глава, см. вкладку ТЗ). Та же
-    // голова+хвост усечка, что и у getReadSoFarText, на случай длинной главы.
-    function getChapterText(fromIdx, toIdx) {
-        const full = ALL_PARAGRAPHS.slice(fromIdx, toIdx + 1).map(p => p.textContent.trim()).join('\n').trim();
-        const LIMIT = READER.openrouterApiKey ? 28000 : 12000;
-        if (full.length <= LIMIT) return full;
-        const headSize = Math.round(LIMIT * 0.2);
-        const tailSize = LIMIT - headSize;
-        return full.slice(0, headSize) + '\n\n…(пропущена середина)…\n\n' + full.slice(-tailSize);
+    let analysisRun = 0;
+    function beginAnalysis() {
+        const run = ++analysisRun, key = READER.bookKey;
+        return () => run === analysisRun && key === READER.bookKey && isReaderActive();
+    }
+
+    // Не теряем середину книги или хвост абзаца длиннее одного запроса.
+    function readChunks(from, to, limit) {
+        const chunks = [];
+        let text = '';
+        for (let i = from; i <= to; i++) {
+            let part = ALL_PARAGRAPHS[i].textContent.trim();
+            if (text && text.length + part.length + 1 > limit) {
+                chunks.push({text, lastIdx:i-1});
+                text = '';
+            }
+            while (part.length > limit) {
+                const space = part.lastIndexOf(' ',limit);
+                const n = space > limit/2 ? space : limit;
+                chunks.push({text:part.slice(0,n), lastIdx:i-1, partial:true});
+                part = part.slice(n);
+            }
+            text += (text ? '\n' : '') + part;
+        }
+        if (text) chunks.push({text,lastIdx:to});
+        return chunks;
+    }
+
+    // Сохраняем сводку только на границе целого абзаца. При возврате
+    // назад сводку из будущего не включаем даже в промежуточные запросы.
+    async function recapSource(to, active) {
+        const checkpoint = parseStoredJSON(bookLoad('recapProgress'),null);
+        const prior = checkpoint && Number.isInteger(checkpoint.end) && checkpoint.end >= 0 &&
+            checkpoint.end < to && typeof checkpoint.text === 'string' ? checkpoint : null;
+        let notes = prior?.text || '';
+        const limit = READER.openrouterApiKey && !READER.apiKey ? 21000 : 8500;
+        const chunks = readChunks(prior ? prior.end+1 : 0, to, limit);
+        for (let i=0; i<chunks.length; i++) {
+            const part = chunks[i];
+            openModal('Ранее в книге', '<div class="loading">Разбираю прочитанное · '+(i+1)+' из '+chunks.length+'</div>');
+            const source = notes ? 'События с начала книги:\n'+notes+'\n\nПродолжение:\n'+part.text : part.text;
+            if (i === chunks.length-1) return source;
+            const result = stripReasoningLeak(await callLLM([
+                {role:'system',content:'Веди связную хронику всей прочитанной части книги на языке текста. Объедини предыдущую хронику и новый фрагмент. Сохраняй завязку, имена, причины и последствия ключевых событий из начала, середины и конца. Для нехудожественного текста сохраняй основные тезисы. Только факты из источника. До 1800 символов.'},
+                {role:'user',content:source}
+            ],700)).trim();
+            if (!active()) return null;
+            if (!result || !sameScript(result,source) || !isRecapGrounded(result,source) || result.length>3500)
+                throw new Error('Не удалось составить промежуточную сводку. Повторите попытку.');
+            notes = result;
+            if (!part.partial && !(checkpoint?.end > to))
+                bookSave('recapProgress',JSON.stringify({end:part.lastIdx,text:notes}));
+        }
     }
     // Индекс последнего абзаца, целиком ушедшего ЗА верх экрана (offsetTop +
     // offsetHeight <= scrollY) — не текущего видимого места. «Ранее» должно
@@ -3578,27 +3612,6 @@
             else break;
         }
         return idx;
-    }
-    // Границы последней ПРОЧИТАННОЙ главы (по chapterOfParagraph/chapterFirstParagraph
-    // из buildChapterIndex). idx может попасть на преамбулу до первого
-    // заголовка (chapterOfParagraph[idx] === -1) — тогда границы 0..до первой главы.
-    function getChapterRange(idx) {
-        const c = chapterOfParagraph[idx];
-        let from = c >= 0 ? (chapterFirstParagraph[c] || 0) : 0;
-        const nextStart = chapterFirstParagraph[c + 1];
-        const chapterEnd = Number.isInteger(nextStart) ? nextStart - 1 : ALL_PARAGRAPHS.length - 1;
-        // Хвост главы после idx ещё не прочитан — обрезаем ровно на текущем
-        // абзаце, иначе конец главы (не увиденный читателем) уедет в запрос
-        // как будто уже прочитанный, и «Ранее» заспойлерит остаток главы.
-        const to = Math.min(idx, chapterEnd);
-        // Только что начатая глава (мало текста после начала) — маловато
-        // материала для связной врезки, прихватываем предыдущую главу тоже.
-        if (c > 0) {
-            let span = 0;
-            for (let i = from; i <= to; i++) span += (ALL_PARAGRAPHS[i].textContent || '').length;
-            if (span < 600) from = chapterFirstParagraph[c - 1] || 0;
-        }
-        return { from, to, chapter: c };
     }
     // Ответ модели — строго в двух блоках (см. промпт ниже), чтобы не городить
     // JSON-парсинг поверх LLM: «ТЕКУЩЕЕ:» — пункты для показа читателю,
@@ -3743,15 +3756,7 @@
         throw new Error('Не настроен ни один ИИ-ключ (OpenRouter или Groq) — откройте настройки ⚙️');
     }
 
-    // Лёгкое запоминание в памяти (не в хранилище) — чтобы повторный клик без
-    // движения не дёргал API второй раз подряд впустую. Ключ кэша — именно
-    // «to» (последний реально отправленный абзац), а не номер главы: глава
-    // теперь обрезается по месту чтения (см. getChapterRange), и внутри той
-    // же главы после дочитывания ещё нескольких абзацев отправлять надо уже
-    // больше текста — старую врезку в этом случае показывать нельзя. То, что
-    // реально персистится (READER.recap: unresolved/chapterCovered/generatedAt) —
-    // не текст для показа, а рабочее состояние для СЛЕДУЮЩЕЙ генерации и
-    // для экспорта/импорта, см. вкладку ТЗ.
+    // Повторный запрос в той же книге на той же позиции.
     let lastRecapTo = -2;
     let lastRecapText = null;
     let lastRecapBook = '';   // без привязки к книге врезка одной книги показалась бы в другой
@@ -3811,7 +3816,7 @@
 
     async function generateRecap() {
         const endIdx = getAboveScreenIndex();
-        if (endIdx < 1) {
+        if (endIdx < 0) {
             openModal('Ранее в книге', 'Пролистайте хотя бы экран вверх. «Ранее» собирается из того, что уже ушло с экрана, а не из страницы перед глазами.');
             return;
         }
@@ -3820,14 +3825,9 @@
             return;
         }
 
-        // Окно — всё прочитанное с начала книги до последнего ушедшего за экран абзаца
-        // (если оно не влезает в лимит, getChapterText оставляет начало и свежий хвост).
-        const from = 0, to = endIdx;
+        const to = endIdx;
         const chapter = chapterOfParagraph[endIdx] ?? -1;
-        // Кэш в памяти — по книге и позиции: если ушли вперёд не больше чем на пару
-        // абзацев, показываем прежнее, а не гоняем модель из-за одного абзаца.
-        // Назад — нельзя: прежняя врезка знает то, чего на этом месте ещё нет.
-        if (lastRecapText && lastRecapBook === READER.bookKey && to >= lastRecapTo && to - lastRecapTo <= 5) {
+        if (lastRecapText && lastRecapBook === READER.bookKey && to === lastRecapTo) {
             renderRecapModal(lastRecapText);
             return;
         }
@@ -3836,24 +3836,21 @@
 
         openModal('Ранее в книге', '<div class="loading"><div class="loading-spinner"></div>Собираю «Ранее в книге»...</div>');
 
+        const active = beginAnalysis();
         try {
-            const chapterText = getChapterText(from, to);
+            const chapterText = await recapSource(to,active);
+            if (!active() || !chapterText) return;
             const bookLabel = READER.bookTitle ? `«${READER.bookTitle}»` : 'загруженного текста';
-            const prevUnresolved = (READER.recap && READER.recap.unresolved) || [];
-            const unresolvedBlock = prevUnresolved.length
-                ? `\n\nРанее было отмечено как незакрытое (часть могла уже кончиться — не переноси кончившееся дальше):\n${prevUnresolved.map(u => '- ' + u).join('\n')}\n`
-                : '';
             const langLine = detectLang(chapterText) === 'ru-RU'
                 ? 'Язык ответа: русский.'
                 : 'Язык ответа: английский. Инструкция написана по-русски, врезка должна быть по-английски.';
 
             const prompt = `Читатель возвращается к книге ${bookLabel} после перерыва. Составь краткое содержание уже прочитанной части, чтобы можно было продолжить чтение, не перечитывая.
 
-Прочитанный текст (с начала книги до места, где остановился читатель; если в середине есть пропуск — это сокращение для запроса, а не пропуск в книге):
+Охвати весь путь от завязки через важнейшие события середины до текущего места. Учитывай сводку предыдущих частей наравне с последним фрагментом.
 ---
 ${chapterText}
 ---
-${unresolvedBlock}
 ${langLine}
 
 Точка зрения и стиль:
@@ -3886,6 +3883,7 @@ ${langLine}
                 { role: 'user', content: prompt }
             ], 1400));
 
+            if (!active()) return;
             const { current, unresolved } = parseRecapResponse(raw);
             if (!current || !sameScript(current, chapterText) || !isRecapGrounded(current, chapterText)) {
                 throw new Error('Модель ответила не по этому тексту или не на его языке. Попробуйте ещё раз через минуту.');
@@ -3900,6 +3898,7 @@ ${langLine}
 
             renderRecapModal(current);
         } catch (err) {
+            if (!active()) return;
             openModal('Ранее в книге', `<div style="color:#ff6b6b;">❌ Ошибка: ${escapeHtml(err.message)}</div>`);
         }
     }
@@ -3912,16 +3911,8 @@ ${langLine}
     // coveredTo — индекс последнего учтённого абзаца, generatedAt }. Список растёт:
     // запрос получает прежний список и только НОВЫЙ прочитанный текст, а модель
     // возвращает лишь новых и изменившихся персонажей — остальные остаются как были.
-    // Если читатель вернулся назад дальше CHARS_REWIND_SLACK абзацев от coveredTo,
-    // список строится заново под ЭТО место и в кэш не пишется: так нет спойлеров
-    // из дальнего прогресса, и сам дальний список не теряется.
-    const CHARS_MIN_NEW_CHARS = 1500;    // меньше нового текста — модель не зовём
-    const CHARS_REWIND_SLACK = 30;       // абзацев
-    // Длинный текст разбираем кусками; за одно нажатие — не больше maxSteps
-    // кусков (прогресс после каждого сохраняется, остальное — следующим нажатием).
-    function charsChunkLimit() { return READER.openrouterApiKey ? 24000 : 7000; }
-    function charsMaxSteps() { return READER.openrouterApiKey ? 3 : 4; }
-    let charsBusy = false;
+    // При возврате к более раннему месту список строится без сведений из будущего.
+    function charsChunkLimit() { return READER.openrouterApiKey && !READER.apiKey ? 24000 : 7000; }
 
     function charNameTokens(name) {
         return (String(name).toLowerCase().replace(/ё/g, 'е').match(/[a-zа-я0-9]+(?:-[a-zа-я0-9]+)*/g) || [])
@@ -4044,7 +4035,6 @@ ${langLine}
             : '<div class="comment-text">Значимых персонажей пока нет.</div>';
         let note;
         if (opts.rewind) note = 'Вы вернулись назад: список построен для текущего места и не сохранён — полный остался в кэше.';
-        else if (opts.behind) note = `Учтено прочитанное до ${pct}% книги. Нажмите «Персонажи» ещё раз, чтобы разобрать остальное.`;
         else if (opts.needKey) note = `Учтено прочитанное до ${pct}% книги. Чтобы дополнить список новыми персонажами, нужен ключ API.`;
         else note = `Учтено прочитанное до ${pct}% книги. Новые персонажи добавятся по мере чтения.`;
         const rebuild = opts.rewind ? '' : '<button type="button" class="btn-primary" id="charsRebuildBtn" style="opacity:.85;">Пересобрать с нуля</button>';
@@ -4056,26 +4046,22 @@ ${langLine}
     }
 
     async function showCharacters(force) {
-        if (charsBusy) return;
-        const readTo = getCurrentParagraphIndex();   // низ экрана: всё, что читатель уже видел
-        if (readTo < 1) {
+
+        const readTo = paragraphIndexAtY(window.scrollY + window.innerHeight - $('readingStatus').offsetHeight);   // низ экрана: всё, что читатель уже видел
+        if (readTo < 0) {
             openModal('👥 Персонажи', 'Прочитайте хотя бы несколько абзацев — тогда будет о ком рассказать.');
             return;
         }
 
         const cached = sanitizeCharacters(parseStoredJSON(bookLoad('characters'), null));
-        const base = force ? null : cached;
-        const rewind = !!(base && base.coveredTo > readTo + CHARS_REWIND_SLACK);
+        const base = force || bookLoad('charactersVersion') !== '2' ? null : cached;
+        const rewind = !!(base && base.coveredTo > readTo);
         const useCache = !!base && !rewind;
         let list = useCache ? base.list : [];
         const from = useCache ? base.coveredTo + 1 : 0;
 
-        let newChars = 0;
-        for (let i = from; i <= readTo; i++) newChars += (ALL_PARAGRAPHS[i].textContent || '').length;
-        if (newChars < CHARS_MIN_NEW_CHARS) {
-            // нового текста мало: кэш актуален (ключ не нужен); без кэша — рассказывать не о ком
-            if (useCache) renderCharacters(base, {});
-            else openModal('👥 Персонажи', 'Прочитано пока слишком мало, чтобы выделить персонажей. Пролистайте дальше.');
+        if (from > readTo) {
+            renderCharacters(base, {});
             return;
         }
         if (!READER.apiKey && !READER.openrouterApiKey) {
@@ -4084,25 +4070,11 @@ ${langLine}
             return;
         }
 
-        // Новый текст — на куски по лимиту символов (длинный абзац усекаем)
-        const limit = charsChunkLimit();
-        const chunks = [];
-        let buf = [], len = 0;
-        for (let i = from; i <= readTo; i++) {
-            const t = (ALL_PARAGRAPHS[i].textContent || '').trim();
-            if (!t) continue;
-            const piece = t.length > limit ? t.slice(0, limit) : t;
-            if (buf.length && len + piece.length + 1 > limit) {
-                chunks.push({ text: buf.join('\n'), lastIdx: i - 1 });
-                buf = []; len = 0;
-            }
-            buf.push(piece); len += piece.length + 1;
-        }
-        if (buf.length) chunks.push({ text: buf.join('\n'), lastIdx: readTo });
-        const steps = chunks.slice(0, charsMaxSteps());
+        const steps = readChunks(from,readTo,charsChunkLimit());
+        const active = beginAnalysis();
         const bookLabel = READER.bookTitle ? `«${READER.bookTitle}»` : 'загруженного текста';
 
-        charsBusy = true;
+
         let covered = from - 1;
         try {
             for (let s = 0; s < steps.length; s++) {
@@ -4115,6 +4087,7 @@ ${langLine}
                     { role: 'system', content: 'Ты — аккуратный редактор книжной справки. Отвечаешь строго по предоставленному тексту, без выдумок, домыслов и спойлеров. Никаких вступлений и рассуждений — только формат из задания.' },
                     { role: 'user', content: buildCharactersPrompt(list, chunk.text, langLine, bookLabel) }
                 ], 2500));
+                if (!active()) return;
                 const parsed = parseCharactersResponse(raw);
                 if (parsed.length) {
                     const body = parsed.map(c => `${c.name} ${c.who} ${c.notable} ${c.relations}`).join(' ');
@@ -4125,22 +4098,24 @@ ${langLine}
                 list = mergeCharacterLists(list, parsed, chunk.text);
                 covered = chunk.lastIdx;
                 // В режиме «вернулся назад» кэш не трогаем (см. комментарий выше)
-                if (!rewind) bookSave('characters', JSON.stringify({ list, coveredTo: covered, generatedAt: Date.now() }));
+                if (!rewind && !chunk.partial) {
+                    bookSave('characters', JSON.stringify({ list, coveredTo: covered, generatedAt: Date.now() }));
+                    bookSave('charactersVersion','2');
+                }
             }
-            renderCharacters({ list, coveredTo: covered }, { rewind, behind: chunks.length > steps.length });
+            renderCharacters({ list, coveredTo: covered }, { rewind });
         } catch (err) {
+            if (!active()) return;
             const saved = !rewind && covered >= from;
             openModal('👥 Персонажи', `<div style="color:#ff6b6b;">❌ Ошибка: ${escapeHtml(err.message)}</div>`
                 + (saved ? '<p style="margin-top:.8rem;font-family:Inter,sans-serif;font-size:.8rem;color:var(--text-soft);">Часть работы сохранена — нажмите «Персонажи» ещё раз, и разбор продолжится с этого места.</p>' : ''));
-        } finally {
-            charsBusy = false;
         }
     }
 
     // «Вопрос по содержанию» — в отличие от «Комментария» (который разбирает
     // ВЫДЕЛЕННЫЙ отрывок), это свободный вопрос без выделения текста: кто
     // такой персонаж, что произошло, детали события и т.п. Охват текста —
-    // тот же, что и у саммари (getReadSoFarText): от начала книги до
+    // для вопроса (getReadSoFarText) от начала книги до
     // текущего места, чтобы не спойлерить то, что ещё не прочитано.
     // paragraphId — только когда вопрос пришёл из тулбара выделения (есть
     // конкретный абзац и цитата); из панели «Ассистент» — undefined, и тогда
@@ -4654,6 +4629,7 @@ ${numbered}
     let openingBook = false;
     let openStatus;
     function showOpenStatus(message, retry = false, manual = false) {
+        if (manual && !isReaderActive()) openShelfPanel();
         if (!openStatus) {
             openStatus = document.createElement('aside');
             openStatus.setAttribute('aria-live', 'polite');
@@ -4674,6 +4650,8 @@ ${numbered}
             button.onclick = () => {
                 if ($('readerView').classList.contains('active')) leaveReader();
                 openStatus.hidden = true;
+                openShelfPanel();
+                $('addBook').click();
                 $('fileA').click();
             };
             openStatus.append(' ', button);
@@ -4701,7 +4679,7 @@ ${numbered}
     }
 
     async function openFromHash() {
-        if (location.hash.startsWith('#open=')) closeShelfPanel();
+        if (location.hash.startsWith('#open=') && uploadScreen.open) uploadScreen.close();
         const hash = location.hash;
         const match = /^#open=([A-Za-z0-9_.-]{20,400})$/.exec(hash);
         if (openingBook || !match) return;
@@ -4854,7 +4832,7 @@ ${numbered}
         menuItem('Статистика чтения',showReadingStats);
         menuItem('Панель и касания',editTools);
         menuItem('Сменить тему',()=>themeBtn.click());
-        menuItem('Справка',()=>{closeShelfPanel();$('helpBtn').click()});
+        menuItem('Справка',()=>$('helpBtn').click());
     };
     $('readMenu').onclick=()=>{
         showMenu('Чтение');
@@ -4997,10 +4975,10 @@ ${numbered}
             if (books.some(b => b.bookKey === requestedBook)) openFromShelf(requestedBook, books);
             else showOpenStatus('Книги нет на полке этого браузера. Загрузите её, чтобы открыть главу.', false, true);
         }).finally(() => document.body.classList.remove('opening-book'));
-    } else if (location.hash) openFromHash();
+    } else if (/^#open=([A-Za-z0-9_.-]{20,400})$/.test(location.hash)) openFromHash();
     else {
         shelfGetAll().then(books => {
-            if (location.hash || isReaderActive()) return;
+            if (openingBook || isReaderActive()) return;
             const key = safeStorage.getItem('link.activeBook');
             const entry = key === null ? books.sort((a,b)=>b.lastOpened-a.lastOpened)[0]
                 : books.find(b=>b.bookKey===key);
